@@ -159,11 +159,12 @@ class Server {
     }
     if (uriPath.startsWith('/fonts/')) {
       final file = File(
-        '${getFontDir().path}/${path.basename(Uri.decodeComponent(uriPath))}',
+        '${getFontDir().path}/${path.basename(request.requestedUri.pathSegments.last)}',
       );
       if (!file.existsSync()) return shelf.Response.notFound('Font not found');
       return shelf.Response.ok(file.openRead(), headers: {
         'Content-Type': 'font/opentype',
+        'Access-Control-Allow-Origin': '*',
         'cache-control': 'public, max-age=31536000',
       });
     }

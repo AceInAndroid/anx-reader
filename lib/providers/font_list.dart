@@ -26,8 +26,12 @@ class FontList extends _$FontList {
       ),
     ];
 
-    for (int i = 0; i < fontDir.listSync().length; i++) {
-      File element = fontDir.listSync()[i] as File;
+    final files = fontDir.listSync().whereType<File>().where((file) {
+      final ext = file.path.split('.').last.toLowerCase();
+      return ext == 'ttf' || ext == 'otf';
+    }).toList();
+    for (int i = 0; i < files.length; i++) {
+      final element = files[i];
       fontList.add(FontModel(
         label: getFontNameFromFile(element),
         name: 'customFont$i',

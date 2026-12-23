@@ -49,6 +49,7 @@ const reportBookLoadError = (error, stage, extra = {}) => {
 reportBookLoadStage('bootstrap')
 
 import './view.js'
+import { selectionColumnBounds } from './selection-geometry.js'
 import { FootnoteHandler } from './footnotes.js'
 import { Overlayer } from './overlayer.js'
 import { collapse, compare, fromRange, toRange } from './epubcfi.js'
@@ -188,6 +189,17 @@ const handleSelection = (view, doc, index, controller = selectionControllers.get
   if (!text.trim()) return false;
 
   const contextText = buildRangeContextText(range);
+  const root = range.startContainer.getRootNode?.();
+  const frame = root?.defaultView?.frameElement?.getBoundingClientRect();
+  const style = root?.documentElement && root.defaultView?.getComputedStyle(root.documentElement);
+  const paginated = view.renderer?.getAttribute('flow') === 'paginated';
+  const vertical = view.renderer?.vertical;
+  const columnBounds = paginated && !vertical && style && frame
+    ? selectionColumnBounds(Array.from(range.getClientRects()),
+        { left: 0, top: frame.top, right: frame.width, bottom: frame.bottom },
+        parseFloat(style.columnWidth), parseFloat(style.columnGap),
+        { width: window.innerWidth, height: window.innerHeight, frameLeft: frame.left })
+    : null;
 
   controller?.recordSelectionReport(range)
   const selectionMeta = controller ? controller.snapshot() : {
@@ -202,6 +214,8 @@ const handleSelection = (view, doc, index, controller = selectionControllers.get
   globalThis.__anxHasActiveSelection = true
 
   onSelectionEnd({
+    columnBounds,
+    columnUnknown: paginated && !columnBounds,
     index,
     range,
     lang,

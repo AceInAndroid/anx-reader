@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/service/wireless_transfer_server.dart';
+import 'package:anx_reader/providers/font_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +31,7 @@ class _WirelessTransferPageState extends ConsumerState<WirelessTransferPage> {
     super.initState();
     _refreshLocalAddresses();
     _updateStatus();
+    WirelessTransferServer().fontUploadRevision.addListener(_onFontUploaded);
     _statusTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (mounted) _updateStatus();
     });
@@ -37,8 +39,13 @@ class _WirelessTransferPageState extends ConsumerState<WirelessTransferPage> {
 
   @override
   void dispose() {
+    WirelessTransferServer().fontUploadRevision.removeListener(_onFontUploaded);
     _statusTimer?.cancel();
     super.dispose();
+  }
+
+  void _onFontUploaded() {
+    ref.read(fontListProvider.notifier).refresh();
   }
 
   void _updateStatus() {

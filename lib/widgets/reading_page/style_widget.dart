@@ -146,14 +146,17 @@ class StyleWidgetState extends State<StyleWidget> {
     ];
     try {
       if (!fontDir.existsSync()) return fontList;
-      final files = fontDir.listSync().whereType<File>().toList();
+      final files = fontDir.listSync().whereType<File>().where((file) {
+        final ext = file.path.split('.').last.toLowerCase();
+        return ext == 'ttf' || ext == 'otf';
+      }).toList();
       for (var i = 0; i < files.length; i++) {
         final file = files[i];
         fontList.add(FontModel(
           label: getFontNameFromFile(file),
           name: 'customFont$i',
           path:
-              'http://127.0.0.1:${Server().port}/fonts/${file.path.split(Platform.pathSeparator).last}',
+              'http://127.0.0.1:${Server().port}/fonts/${Uri.encodeComponent(file.path.split(Platform.pathSeparator).last)}',
         ));
       }
     } on FileSystemException catch (error, stackTrace) {

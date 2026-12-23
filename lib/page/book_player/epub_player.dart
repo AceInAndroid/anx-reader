@@ -161,6 +161,8 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   int chapterCurrentPage = 0;
   int chapterTotalPages = 0;
   OverlayEntry? contextMenuEntry;
+  bool Function()? dismissLookupPreview;
+  void Function(Rect?, bool)? updateLookupGeometry;
   AnimationController? _animationController;
   Animation<double>? _animation;
   bool showHistory = false;
@@ -1233,6 +1235,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
 
   void onClick(Map<String, dynamic> location) {
     readingPageKey.currentState?.resetAwakeTimer();
+    if (dismissLookupPreview?.call() == true) return;
     if (_consumeSelectionPageTurn()) return;
     readingPageKey.currentState?.aiWorkspaceController.clearSelectionUndo();
     final x = location['x'];
@@ -1531,6 +1534,19 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
           }
           _lastSelectionContextText = snapshot.contextText;
           widget.onSelectionCreated?.call(snapshot);
+          final column = location['columnBounds'];
+          final columnRect = column is Map &&
+                  ['left', 'top', 'right', 'bottom']
+                      .every((key) => column[key] is num)
+              ? Rect.fromLTRB(
+                  (column['left'] as num).toDouble(),
+                  (column['top'] as num).toDouble(),
+                  (column['right'] as num).toDouble(),
+                  (column['bottom'] as num).toDouble(),
+                )
+              : null;
+          updateLookupGeometry?.call(
+              columnRect, location['columnUnknown'] == true);
           unawaited(
             showContextMenu(
               context,
@@ -1544,6 +1560,8 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
               footnote,
               writingMode.isVertical ? Axis.vertical : Axis.horizontal,
               contextText: _lastSelectionContextText,
+              columnBounds: columnRect,
+              columnUnknown: location['columnUnknown'] == true,
               selectionSnapshot: snapshot,
               isCurrentRequest: () =>
                   mounted && menuGeneration == _selectionMenuGeneration,
@@ -2086,6 +2104,8 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   }
 
   void removeOverlay() {
+    dismissLookupPreview = null;
+    updateLookupGeometry = null;
     _selectionClearLocked = false;
     _selectionClearPending = false;
     if (contextMenuEntry == null || contextMenuEntry?.mounted == false) return;
