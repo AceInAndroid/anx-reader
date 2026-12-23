@@ -24,13 +24,35 @@ enum ReadingLineStyle {
   }
 }
 
+enum ReadingLineColor {
+  auto('auto', null),
+  charcoal('#374151', 0xFF374151),
+  red('#C62828', 0xFFC62828),
+  orange('#EF6C00', 0xFFEF6C00),
+  green('#2E7D32', 0xFF2E7D32),
+  blue('#1565C0', 0xFF1565C0),
+  purple('#7B1FA2', 0xFF7B1FA2);
+
+  const ReadingLineColor(this.code, this.argb);
+  final String code;
+  final int? argb;
+
+  static ReadingLineColor fromCode(String? code) {
+    for (final color in values) {
+      if (color.code == code) return color;
+    }
+    return auto;
+  }
+}
+
 class BookStyle {
   static const String defaultReadingLineStyle = 'none';
-  static const double defaultReadingLineOpacity = 0.35;
+  static const String defaultReadingLineColor = 'auto';
+  static const double defaultReadingLineOpacity = 0.65;
   static const double minReadingLineOpacity = 0.05;
   static const double maxReadingLineOpacity = 1.0;
 
-  static const double defaultReadingLineThickness = 1.0;
+  static const double defaultReadingLineThickness = 1.5;
   static const double minReadingLineThickness = 0.5;
   static const double maxReadingLineThickness = 3.0;
 
@@ -57,6 +79,7 @@ class BookStyle {
   double headingFontSize;
   double columnThreshold;
   String readingLineStyle;
+  String readingLineColor;
   double readingLineOpacity;
   double readingLineThickness;
   double readingLineSize;
@@ -78,6 +101,7 @@ class BookStyle {
     this.headingFontSize = 1.0,
     this.columnThreshold = 720.0,
     this.readingLineStyle = defaultReadingLineStyle,
+    this.readingLineColor = defaultReadingLineColor,
     this.readingLineOpacity = defaultReadingLineOpacity,
     this.readingLineThickness = defaultReadingLineThickness,
     this.readingLineSize = defaultReadingLineSize,
@@ -86,6 +110,8 @@ class BookStyle {
 
   ReadingLineStyle get readingLineStyleEnum =>
       ReadingLineStyle.fromCode(readingLineStyle);
+  ReadingLineColor get readingLineColorEnum =>
+      ReadingLineColor.fromCode(readingLineColor);
 
   BookStyle copyWith({
     double? fontSize,
@@ -103,6 +129,7 @@ class BookStyle {
     double? headingFontSize,
     double? columnThreshold,
     String? readingLineStyle,
+    String? readingLineColor,
     double? readingLineOpacity,
     double? readingLineThickness,
     double? readingLineSize,
@@ -124,6 +151,7 @@ class BookStyle {
       headingFontSize: headingFontSize ?? this.headingFontSize,
       columnThreshold: columnThreshold ?? this.columnThreshold,
       readingLineStyle: readingLineStyle ?? this.readingLineStyle,
+      readingLineColor: readingLineColor ?? this.readingLineColor,
       readingLineOpacity: readingLineOpacity ?? this.readingLineOpacity,
       readingLineThickness: readingLineThickness ?? this.readingLineThickness,
       readingLineSize: readingLineSize ?? this.readingLineSize,
@@ -148,6 +176,7 @@ class BookStyle {
       'headingFontSize': headingFontSize,
       'columnThreshold': columnThreshold,
       'readingLineStyle': ReadingLineStyle.fromCode(readingLineStyle).code,
+      'readingLineColor': ReadingLineColor.fromCode(readingLineColor).code,
       'readingLineOpacity': readingLineOpacity.clamp(
         minReadingLineOpacity,
         maxReadingLineOpacity,
@@ -233,6 +262,8 @@ class BookStyle {
           _parseDouble(data['columnThreshold'], defaults.columnThreshold),
       readingLineStyle:
           ReadingLineStyle.fromCode(data['readingLineStyle']?.toString()).code,
+      readingLineColor:
+          ReadingLineColor.fromCode(data['readingLineColor']?.toString()).code,
       readingLineOpacity: _parseClampedDouble(
         data['readingLineOpacity'],
         fallback: defaultReadingLineOpacity,

@@ -99,6 +99,7 @@ String generateUrl(
     'codeHighlightTheme': Prefs().effectiveCodeHighlightTheme.code,
     'eInkMode': Prefs().isEInkMode,
     'readingLineStyle': bookStyle.readingLineStyleEnum.code,
+    'readingLineColor': bookStyle.readingLineColorEnum.code,
     'readingLineOpacity': bookStyle.readingLineOpacity,
     'readingLineThickness': bookStyle.readingLineThickness,
     'readingLineSize': bookStyle.readingLineSize,

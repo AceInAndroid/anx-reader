@@ -336,6 +336,7 @@ class _StyleSettingsState extends State<StyleSettings> {
               onStyleChanged: (updated) {
                 bookStyle
                   ..readingLineStyle = updated.readingLineStyle
+                  ..readingLineColor = updated.readingLineColor
                   ..readingLineOpacity = updated.readingLineOpacity
                   ..readingLineThickness = updated.readingLineThickness
                   ..readingLineSize = updated.readingLineSize

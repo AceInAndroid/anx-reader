@@ -673,6 +673,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
         codeHighlightTheme: '${Prefs().effectiveCodeHighlightTheme.code}',
         eInkMode: ${Prefs().isEInkMode},
         readingLineStyle: '${style.readingLineStyleEnum.code}',
+        readingLineColor: ${jsonEncode(style.readingLineColorEnum.code)},
         readingLineOpacity: ${style.readingLineOpacity},
         readingLineThickness: ${style.readingLineThickness},
         readingLineSize: ${style.readingLineSize},
@@ -691,6 +692,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
       if (window.updateReadingLines) {
         window.updateReadingLines({
           readingLineStyle: '${style.readingLineStyleEnum.code}',
+          readingLineColor: ${jsonEncode(style.readingLineColorEnum.code)},
           readingLineOpacity: ${style.readingLineOpacity},
           readingLineThickness: ${style.readingLineThickness},
           readingLineSize: ${style.readingLineSize},
@@ -869,7 +871,8 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     await syncTtsVisualOptions();
     if (fromCfi != null && fromCfi.isNotEmpty) {
       await webViewController.callAsyncJavaScript(
-        functionBody: 'return await window.ttsStartFromCfiDetail(${jsonEncode(fromCfi)})',
+        functionBody:
+            'return await window.ttsStartFromCfiDetail(${jsonEncode(fromCfi)})',
       );
     } else {
       await webViewController.evaluateJavascript(
@@ -2533,9 +2536,8 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     }
 
     final isEInk = Prefs().isEInkMode;
-    final readingInfoColor = isEInk
-        ? Colors.black
-        : Color(int.parse('0x$textColor')).withAlpha(150);
+    final readingInfoColor =
+        isEInk ? Colors.black : Color(int.parse('0x$textColor')).withAlpha(150);
     final iconColor = isEInk ? Colors.black : Color(int.parse('0x$textColor'));
 
     Widget getWidget(ReadingInfoEnum readingInfoEnum, TextStyle textStyle) {

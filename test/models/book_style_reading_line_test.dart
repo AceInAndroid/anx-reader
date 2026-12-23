@@ -9,6 +9,9 @@ void main() {
       final style = BookStyle();
       expect(style.readingLineStyle, 'none');
       expect(style.readingLineStyleEnum, ReadingLineStyle.none);
+      expect(style.readingLineColorEnum, ReadingLineColor.auto);
+      expect(style.readingLineOpacity, 0.65);
+      expect(style.readingLineThickness, 1.5);
       expect(style.readingLineOpacity, BookStyle.defaultReadingLineOpacity);
       expect(style.readingLineThickness, BookStyle.defaultReadingLineThickness);
       expect(style.readingLineSize, BookStyle.defaultReadingLineSize);
@@ -39,6 +42,7 @@ void main() {
       expect(parsed.fontSize, 1.6);
       expect(parsed.fontFamily, 'Songti');
       expect(parsed.readingLineStyleEnum, ReadingLineStyle.none);
+      expect(parsed.readingLineColorEnum, ReadingLineColor.auto);
       expect(parsed.readingLineOpacity, BookStyle.defaultReadingLineOpacity);
       expect(
           parsed.readingLineThickness, BookStyle.defaultReadingLineThickness);
@@ -63,6 +67,7 @@ void main() {
       final original = BookStyle(
         fontFamily: 'Custom "Serif"',
         readingLineStyle: ReadingLineStyle.dashed.code,
+        readingLineColor: ReadingLineColor.blue.code,
         readingLineOpacity: 0.65,
         readingLineThickness: 1.8,
         readingLineSize: 9.5,
@@ -74,6 +79,7 @@ void main() {
 
       expect(decoded.fontFamily, 'Custom "Serif"');
       expect(decoded.readingLineStyleEnum, ReadingLineStyle.dashed);
+      expect(decoded.readingLineColorEnum, ReadingLineColor.blue);
       expect(decoded.readingLineOpacity, 0.65);
       expect(decoded.readingLineThickness, 1.8);
       expect(decoded.readingLineSize, 9.5);
@@ -93,6 +99,7 @@ void main() {
         'topMargin': 90.0,
         'bottomMargin': 50.0,
         'readingLineStyle': 'wavy-unknown',
+        'readingLineColor': '#000000;url(bad)',
         'readingLineOpacity': 5.0,
         'readingLineThickness': 0.01,
         'readingLineSize': '99.5',
@@ -101,6 +108,7 @@ void main() {
 
       final parsed = BookStyle.fromJson(raw);
       expect(parsed.readingLineStyleEnum, ReadingLineStyle.none);
+      expect(parsed.readingLineColorEnum, ReadingLineColor.auto);
       expect(parsed.readingLineOpacity, BookStyle.maxReadingLineOpacity);
       expect(parsed.readingLineThickness, BookStyle.minReadingLineThickness);
       expect(parsed.readingLineSize, BookStyle.maxReadingLineSize);
@@ -110,6 +118,7 @@ void main() {
     test('copyWith updates only targeted reading line fields', () {
       final base = BookStyle(
         readingLineStyle: ReadingLineStyle.dotted.code,
+        readingLineColor: ReadingLineColor.red.code,
         readingLineOpacity: 0.5,
         readingLineThickness: 1.2,
         readingLineSize: 8.0,
@@ -122,6 +131,7 @@ void main() {
       );
 
       expect(updated.readingLineStyleEnum, ReadingLineStyle.solid);
+      expect(updated.readingLineColorEnum, ReadingLineColor.red);
       expect(updated.readingLineOpacity, 0.5);
       expect(updated.readingLineThickness, 1.2);
       expect(updated.readingLineSize, 8.0);

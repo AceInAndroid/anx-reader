@@ -24,9 +24,11 @@ Widget _wrapTestApp(
 
 void main() {
   group('ReadingLineSettingsPanel', () {
-    testWidgets('disables all sliders when style is off, enables when dotted/dashed, disables size when solid',
+    testWidgets(
+        'disables all sliders when style is off, enables when dotted/dashed, disables size when solid',
         (tester) async {
-      BookStyle latest = BookStyle(readingLineStyle: ReadingLineStyle.none.code);
+      BookStyle latest =
+          BookStyle(readingLineStyle: ReadingLineStyle.none.code);
 
       await tester.pumpWidget(
         _wrapTestApp(
@@ -42,20 +44,27 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      Slider opacitySlider() =>
-          tester.widget<Slider>(find.byKey(const ValueKey('reading-line-opacity-slider')));
-      Slider thicknessSlider() =>
-          tester.widget<Slider>(find.byKey(const ValueKey('reading-line-thickness-slider')));
-      Slider sizeSlider() =>
-          tester.widget<Slider>(find.byKey(const ValueKey('reading-line-size-slider')));
-      Slider offsetSlider() =>
-          tester.widget<Slider>(find.byKey(const ValueKey('reading-line-offset-slider')));
+      Slider opacitySlider() => tester.widget<Slider>(
+          find.byKey(const ValueKey('reading-line-opacity-slider')));
+      Slider thicknessSlider() => tester.widget<Slider>(
+          find.byKey(const ValueKey('reading-line-thickness-slider')));
+      Slider sizeSlider() => tester.widget<Slider>(
+          find.byKey(const ValueKey('reading-line-size-slider')));
+      Slider offsetSlider() => tester.widget<Slider>(
+          find.byKey(const ValueKey('reading-line-offset-slider')));
 
       // Off -> all sliders disabled
       expect(opacitySlider().onChanged, isNull);
       expect(thicknessSlider().onChanged, isNull);
       expect(sizeSlider().onChanged, isNull);
       expect(offsetSlider().onChanged, isNull);
+      expect(
+        tester
+            .widget<InkWell>(
+                find.byKey(const ValueKey('reading-line-color-blue')))
+            .onTap,
+        isNull,
+      );
 
       // Select dotted -> all 4 sliders enabled & dot spacing label visible
       await tester.tap(find.byKey(const ValueKey('reading-line-style-dotted')));
@@ -66,6 +75,13 @@ void main() {
       expect(sizeSlider().onChanged, isNotNull);
       expect(offsetSlider().onChanged, isNotNull);
       expect(find.text('点距大小'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('reading-line-color-blue')));
+      await tester.pumpAndSettle();
+      expect(latest.readingLineColorEnum, ReadingLineColor.blue);
+      thicknessSlider().onChanged!(2.1);
+      await tester.pumpAndSettle();
+      expect(latest.readingLineThickness, 2.1);
 
       // Select dashed -> dash size label visible
       await tester.tap(find.byKey(const ValueKey('reading-line-style-dashed')));
@@ -88,6 +104,7 @@ void main() {
     testWidgets('reset button restores default parameters', (tester) async {
       BookStyle latest = BookStyle(
         readingLineStyle: ReadingLineStyle.dashed.code,
+        readingLineColor: ReadingLineColor.red.code,
         readingLineOpacity: 0.9,
         readingLineThickness: 2.5,
         readingLineSize: 12.0,
@@ -113,13 +130,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(latest.readingLineStyleEnum, ReadingLineStyle.dashed);
+      expect(latest.readingLineColorEnum, ReadingLineColor.auto);
       expect(latest.readingLineOpacity, BookStyle.defaultReadingLineOpacity);
-      expect(latest.readingLineThickness, BookStyle.defaultReadingLineThickness);
+      expect(
+          latest.readingLineThickness, BookStyle.defaultReadingLineThickness);
       expect(latest.readingLineSize, BookStyle.defaultReadingLineSize);
       expect(latest.readingLineOffset, BookStyle.defaultReadingLineOffset);
     });
 
-    testWidgets('renders cleanly in E-INK mode with zero border radius preview card',
+    testWidgets(
+        'renders cleanly in E-INK mode with zero border radius preview card',
         (tester) async {
       await tester.pumpWidget(
         _wrapTestApp(
@@ -144,11 +164,13 @@ void main() {
       final decoration = previewContainer.decoration as BoxDecoration;
       expect(decoration.color, Colors.white);
       expect(decoration.borderRadius, BorderRadius.zero);
+      expect(find.byType(ReadingLineColorSelector), findsNothing);
     });
   });
 
   group('ReadingLineQuickRow', () {
-    testWidgets('triggers style selection and customize callback', (tester) async {
+    testWidgets('triggers style selection and customize callback',
+        (tester) async {
       ReadingLineStyle? selected;
       bool opened = false;
 
@@ -168,7 +190,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(selected, ReadingLineStyle.dashed);
 
-      await tester.tap(find.byKey(const ValueKey('reading-line-customize-btn')));
+      await tester
+          .tap(find.byKey(const ValueKey('reading-line-customize-btn')));
       await tester.pumpAndSettle();
       expect(opened, isTrue);
     });

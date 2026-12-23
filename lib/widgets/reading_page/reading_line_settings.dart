@@ -20,6 +20,26 @@ String readingLineStyleLabel(BuildContext context, ReadingLineStyle style) {
   }
 }
 
+String readingLineColorLabel(BuildContext context, ReadingLineColor color) {
+  final l = L10n.of(context);
+  switch (color) {
+    case ReadingLineColor.auto:
+      return l.readingLineColorAuto;
+    case ReadingLineColor.charcoal:
+      return l.readingLineColorCharcoal;
+    case ReadingLineColor.red:
+      return l.readingLineColorRed;
+    case ReadingLineColor.orange:
+      return l.readingLineColorOrange;
+    case ReadingLineColor.green:
+      return l.readingLineColorGreen;
+    case ReadingLineColor.blue:
+      return l.readingLineColorBlue;
+    case ReadingLineColor.purple:
+      return l.readingLineColorPurple;
+  }
+}
+
 /// Compact row inside the reader's bottom Layout (`StyleWidget`) panel.
 class ReadingLineQuickRow extends StatelessWidget {
   const ReadingLineQuickRow({
@@ -68,8 +88,7 @@ class ReadingLineQuickRow extends StatelessWidget {
               onTap: onOpenDetail,
               borderRadius: BorderRadius.circular(isEInk ? 0 : 8),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: isEInk
                     ? BoxDecoration(
                         color: Colors.white,
@@ -168,6 +187,7 @@ class _ReadingLineSettingsPanelState extends State<ReadingLineSettingsPanel> {
     } else {
       final merged = Prefs().bookStyle.copyWith(
             readingLineStyle: updated.readingLineStyle,
+            readingLineColor: updated.readingLineColor,
             readingLineOpacity: updated.readingLineOpacity,
             readingLineThickness: updated.readingLineThickness,
             readingLineSize: updated.readingLineSize,
@@ -185,6 +205,7 @@ class _ReadingLineSettingsPanelState extends State<ReadingLineSettingsPanel> {
         : currentStyle.code;
     _apply(_bookStyle.copyWith(
       readingLineStyle: nextStyle,
+      readingLineColor: BookStyle.defaultReadingLineColor,
       readingLineOpacity: BookStyle.defaultReadingLineOpacity,
       readingLineThickness: BookStyle.defaultReadingLineThickness,
       readingLineSize: BookStyle.defaultReadingLineSize,
@@ -320,6 +341,7 @@ class _ReadingLineSettingsSectionState
     } else {
       final merged = Prefs().bookStyle.copyWith(
             readingLineStyle: updated.readingLineStyle,
+            readingLineColor: updated.readingLineColor,
             readingLineOpacity: updated.readingLineOpacity,
             readingLineThickness: updated.readingLineThickness,
             readingLineSize: updated.readingLineSize,
@@ -337,6 +359,7 @@ class _ReadingLineSettingsSectionState
         : currentStyle.code;
     _apply(_bookStyle.copyWith(
       readingLineStyle: nextStyle,
+      readingLineColor: BookStyle.defaultReadingLineColor,
       readingLineOpacity: BookStyle.defaultReadingLineOpacity,
       readingLineThickness: BookStyle.defaultReadingLineThickness,
       readingLineSize: BookStyle.defaultReadingLineSize,
@@ -468,6 +491,15 @@ class _ReadingLineControlsBody extends StatelessWidget {
           },
         ),
         SizedBox(height: compact ? 8 : 10),
+        if (!isEInk) ...[
+          ReadingLineColorSelector(
+            current: bookStyle.readingLineColorEnum,
+            enabled: enabled,
+            onSelected: (color) =>
+                onChanged(bookStyle.copyWith(readingLineColor: color.code)),
+          ),
+          SizedBox(height: compact ? 8 : 10),
+        ],
         ReadingLinePreviewCard(
           bookStyle: bookStyle,
           isEInk: isEInk,
@@ -503,7 +535,8 @@ class _ReadingLineControlsBody extends StatelessWidget {
               _ReadingLineSliderRow(
                 sliderKey: const ValueKey('reading-line-thickness-slider'),
                 label: l.readingLineThickness,
-                valueText: '${bookStyle.readingLineThickness.toStringAsFixed(1)} px',
+                valueText:
+                    '${bookStyle.readingLineThickness.toStringAsFixed(1)} px',
                 value: bookStyle.readingLineThickness.clamp(
                   BookStyle.minReadingLineThickness,
                   BookStyle.maxReadingLineThickness,
@@ -543,7 +576,8 @@ class _ReadingLineControlsBody extends StatelessWidget {
               _ReadingLineSliderRow(
                 sliderKey: const ValueKey('reading-line-offset-slider'),
                 label: l.readingLineOffset,
-                valueText: '${bookStyle.readingLineOffset.toStringAsFixed(1)} px',
+                valueText:
+                    '${bookStyle.readingLineOffset.toStringAsFixed(1)} px',
                 value: bookStyle.readingLineOffset.clamp(
                   BookStyle.minReadingLineOffset,
                   BookStyle.maxReadingLineOffset,
@@ -601,6 +635,85 @@ class ReadingLineStyleSelector extends StatelessWidget {
           ),
           if (style != ReadingLineStyle.values.last) const SizedBox(width: 6),
         ],
+      ],
+    );
+  }
+}
+
+class ReadingLineColorSelector extends StatelessWidget {
+  const ReadingLineColorSelector({
+    super.key,
+    required this.current,
+    required this.enabled,
+    required this.onSelected,
+  });
+
+  final ReadingLineColor current;
+  final bool enabled;
+  final ValueChanged<ReadingLineColor> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          L10n.of(context).readingLineColor,
+          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ChoiceChip(
+              key: const ValueKey('reading-line-color-auto'),
+              label:
+                  Text(readingLineColorLabel(context, ReadingLineColor.auto)),
+              selected: current == ReadingLineColor.auto,
+              onSelected:
+                  enabled ? (_) => onSelected(ReadingLineColor.auto) : null,
+            ),
+            for (final color in ReadingLineColor.values.skip(1))
+              Tooltip(
+                message: readingLineColorLabel(context, color),
+                child: Semantics(
+                  button: true,
+                  enabled: enabled,
+                  selected: current == color,
+                  label: readingLineColorLabel(context, color),
+                  child: InkWell(
+                    key: ValueKey('reading-line-color-${color.name}'),
+                    onTap: enabled ? () => onSelected(color) : null,
+                    customBorder: const CircleBorder(),
+                    child: Opacity(
+                      opacity: enabled ? 1 : 0.4,
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Color(color.argb!),
+                          border: Border.all(
+                            color: current == color
+                                ? cs.primary
+                                : cs.outlineVariant,
+                            width: current == color ? 3 : 1,
+                          ),
+                        ),
+                        child: current == color
+                            ? const Icon(Icons.check,
+                                color: Colors.white, size: 20)
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -798,9 +911,8 @@ class ReadingLinePreviewCard extends StatelessWidget {
     }
 
     final borderRadius = isEInk ? BorderRadius.zero : BorderRadius.circular(10);
-    final borderColor = isEInk
-        ? Colors.black
-        : cs.outlineVariant.withValues(alpha: 0.55);
+    final borderColor =
+        isEInk ? Colors.black : cs.outlineVariant.withValues(alpha: 0.55);
 
     final fontSize = compact ? 13.0 : 14.0;
     final lineTextStyle = TextStyle(
@@ -808,6 +920,8 @@ class ReadingLinePreviewCard extends StatelessWidget {
       height: 1.9,
       color: fg,
     );
+    final color = bookStyle.readingLineColorEnum;
+    final guideColor = color.argb == null ? fg : Color(color.argb!);
 
     return Container(
       key: const ValueKey('reading-line-preview-card'),
@@ -832,7 +946,7 @@ class ReadingLinePreviewCard extends StatelessWidget {
             text: l.readingLinePreviewSample1,
             textStyle: lineTextStyle,
             bookStyle: bookStyle,
-            lineColor: fg,
+            lineColor: guideColor,
             isEInk: isEInk,
           ),
           const SizedBox(height: 2),
@@ -840,7 +954,7 @@ class ReadingLinePreviewCard extends StatelessWidget {
             text: l.readingLinePreviewSample2,
             textStyle: lineTextStyle,
             bookStyle: bookStyle,
-            lineColor: fg,
+            lineColor: guideColor,
             isEInk: isEInk,
             widthFactor: 0.78,
           ),
@@ -879,7 +993,8 @@ class _UnderlinedPreviewLine extends StatelessWidget {
           isEInk: isEInk,
         ),
         child: Padding(
-          padding: EdgeInsets.only(bottom: bookStyle.readingLineOffset.clamp(0, 8)),
+          padding:
+              EdgeInsets.only(bottom: bookStyle.readingLineOffset.clamp(0, 8)),
           child: Text(
             text,
             maxLines: 1,
@@ -929,6 +1044,7 @@ class _ReadingLineSamplePainter extends CustomPainter {
             bookStyle.readingLineStyle ||
         oldDelegate.bookStyle.readingLineOpacity !=
             bookStyle.readingLineOpacity ||
+        oldDelegate.bookStyle.readingLineColor != bookStyle.readingLineColor ||
         oldDelegate.bookStyle.readingLineThickness !=
             bookStyle.readingLineThickness ||
         oldDelegate.bookStyle.readingLineSize != bookStyle.readingLineSize ||
@@ -1023,9 +1139,7 @@ class _ReadingLineSliderRow extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final labelColor = isEInk
         ? (enabled ? Colors.black : Colors.black45)
-        : (enabled
-            ? cs.onSurface
-            : cs.onSurface.withValues(alpha: 0.42));
+        : (enabled ? cs.onSurface : cs.onSurface.withValues(alpha: 0.42));
     final valueColor = isEInk
         ? (enabled ? Colors.black : Colors.black45)
         : (enabled

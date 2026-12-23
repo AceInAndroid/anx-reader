@@ -116,8 +116,8 @@ export class Overlayer {
         const normalized = config && config.style && config.style !== 'none'
             ? {
                 style: config.style,
-                opacity: Math.min(1, Math.max(0.05, Number(config.opacity ?? 0.35))),
-                thickness: Math.min(3, Math.max(0.5, Number(config.thickness ?? 1.0))),
+                opacity: Math.min(1, Math.max(0.05, Number(config.opacity ?? 0.65))),
+                thickness: Math.min(3, Math.max(0.5, Number(config.thickness ?? 1.5))),
                 size: Math.min(16, Math.max(2, Number(config.size ?? 6.0))),
                 offset: Math.min(8, Math.max(0, Number(config.offset ?? 2.0))),
                 color: config.color || '#000000',

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/models/book_style.dart';
 import 'package:anx_reader/models/read_theme.dart';
@@ -54,6 +56,7 @@ Future<void> webviewInitialVariable(
           pageTurnStyle: '${Prefs().effectivePageTurnStyle.name}',
           maxColumnCount: ${bookStyle.maxColumnCount},
           readingLineStyle: '${bookStyle.readingLineStyleEnum.code}',
+          readingLineColor: ${jsonEncode(bookStyle.readingLineColorEnum.code)},
           readingLineOpacity: ${bookStyle.readingLineOpacity},
           readingLineThickness: ${bookStyle.readingLineThickness},
           readingLineSize: ${bookStyle.readingLineSize},

@@ -2040,11 +2040,12 @@ window.addEventListener('flutterInAppWebViewPlatformReady', () => {
 
 const getReadingLineConfig = () => ({
   style: style.readingLineStyle || 'none',
-  opacity: style.readingLineOpacity ?? 0.35,
-  thickness: style.readingLineThickness ?? 1.0,
+  opacity: style.readingLineOpacity ?? 0.65,
+  thickness: style.readingLineThickness ?? 1.5,
   size: style.readingLineSize ?? 6.0,
   offset: style.readingLineOffset ?? 2.0,
-  color: style.fontColor || '#000000',
+  color: style.readingLineColor && style.readingLineColor !== 'auto'
+    ? style.readingLineColor : style.fontColor || '#000000',
   eInkMode: Boolean(style.eInkMode),
 })
 
@@ -2212,6 +2213,7 @@ window.changeStyle = (newStyle) => {
 
 window.updateReadingLines = (opts = {}) => {
   if (opts.readingLineStyle !== undefined) style.readingLineStyle = opts.readingLineStyle
+  if (opts.readingLineColor !== undefined) style.readingLineColor = opts.readingLineColor
   if (opts.readingLineOpacity !== undefined) style.readingLineOpacity = opts.readingLineOpacity
   if (opts.readingLineThickness !== undefined) style.readingLineThickness = opts.readingLineThickness
   if (opts.readingLineSize !== undefined) style.readingLineSize = opts.readingLineSize
