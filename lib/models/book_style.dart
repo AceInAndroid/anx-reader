@@ -188,19 +188,19 @@ class BookStyle {
     return parsed.clamp(min, max).toDouble();
   }
 
+  static double _parseDouble(dynamic raw, double fallback) {
+    final parsed =
+        raw is num ? raw.toDouble() : double.tryParse(raw?.toString() ?? '');
+    return parsed != null && parsed.isFinite ? parsed : fallback;
+  }
+
   factory BookStyle.fromJson(String json) {
-    Map<String, dynamic> data = jsonDecode(json);
-    double fontsSize = data['fontSize'] is String
-        ? double.parse(data['fontSize'])
-        : (data['fontSize'] as num).toDouble();
-    double paragraphSpacing = data['paragraphSpacing'] is String
-        ? double.parse(data['paragraphSpacing'])
-        : (data['paragraphSpacing'] as num).toDouble();
-    double fontWeight = data['fontWeight'] == null
-        ? 400
-        : data['fontWeight'] is String
-            ? double.parse(data['fontWeight'])
-            : (data['fontWeight'] as num).toDouble();
+    final data = Map<String, dynamic>.from(jsonDecode(json) as Map);
+    final defaults = BookStyle();
+    double fontsSize = _parseDouble(data['fontSize'], defaults.fontSize);
+    double paragraphSpacing =
+        _parseDouble(data['paragraphSpacing'], defaults.paragraphSpacing);
+    final fontWeight = _parseDouble(data['fontWeight'], defaults.fontWeight);
 
     if (fontsSize > 3 || fontsSize < 0.5) {
       fontsSize = 1.4;
@@ -211,47 +211,26 @@ class BookStyle {
 
     return BookStyle(
       fontSize: fontsSize,
-      fontFamily: data['fontFamily'],
+      fontFamily: data['fontFamily'] is String
+          ? data['fontFamily']
+          : defaults.fontFamily,
       fontWeight: fontWeight,
-      lineHeight: data['lineHeight'] is String
-          ? double.parse(data['lineHeight'])
-          : (data['lineHeight'] as num).toDouble(),
-      letterSpacing: data['letterSpacing'] is String
-          ? double.parse(data['letterSpacing'])
-          : (data['letterSpacing'] as num).toDouble(),
-      wordSpacing: data['wordSpacing'] is String
-          ? double.parse(data['wordSpacing'])
-          : (data['wordSpacing'] as num).toDouble(),
+      lineHeight: _parseDouble(data['lineHeight'], defaults.lineHeight),
+      letterSpacing:
+          _parseDouble(data['letterSpacing'], defaults.letterSpacing),
+      wordSpacing: _parseDouble(data['wordSpacing'], defaults.wordSpacing),
       paragraphSpacing: paragraphSpacing,
-      sideMargin: data['sideMargin'] is String
-          ? double.parse(data['sideMargin'])
-          : (data['sideMargin'] as num).toDouble(),
-      topMargin: data['topMargin'] is String
-          ? double.parse(data['topMargin'])
-          : (data['topMargin'] as num).toDouble(),
-      bottomMargin: data['bottomMargin'] is String
-          ? double.parse(data['bottomMargin'])
-          : (data['bottomMargin'] as num).toDouble(),
-      indent: data['indent'] == null
-          ? 0
-          : data['indent'] is String
-              ? double.parse(data['indent'])
-              : (data['indent'] as num).toDouble(),
-      maxColumnCount: data['maxColumnCount'] == null
-          ? 0
-          : data['maxColumnCount'] is String
-              ? int.parse(data['maxColumnCount'])
-              : (data['maxColumnCount'] as num).toInt(),
-      headingFontSize: data['headingFontSize'] == null
-          ? 1.5
-          : data['headingFontSize'] is String
-              ? double.parse(data['headingFontSize'])
-              : (data['headingFontSize'] as num).toDouble(),
-      columnThreshold: data['columnThreshold'] == null
-          ? 720.0
-          : data['columnThreshold'] is String
-              ? double.parse(data['columnThreshold'])
-              : (data['columnThreshold'] as num).toDouble(),
+      sideMargin: _parseDouble(data['sideMargin'], defaults.sideMargin),
+      topMargin: _parseDouble(data['topMargin'], defaults.topMargin),
+      bottomMargin: _parseDouble(data['bottomMargin'], defaults.bottomMargin),
+      indent: _parseDouble(data['indent'], defaults.indent),
+      maxColumnCount:
+          double.tryParse(data['maxColumnCount']?.toString() ?? '')?.toInt() ??
+              defaults.maxColumnCount,
+      headingFontSize:
+          _parseDouble(data['headingFontSize'], defaults.headingFontSize),
+      columnThreshold:
+          _parseDouble(data['columnThreshold'], defaults.columnThreshold),
       readingLineStyle:
           ReadingLineStyle.fromCode(data['readingLineStyle']?.toString()).code,
       readingLineOpacity: _parseClampedDouble(

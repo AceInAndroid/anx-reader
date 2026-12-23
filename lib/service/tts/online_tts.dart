@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/page/reading_page.dart';
 import 'package:anx_reader/service/tts/base_tts.dart';
+import 'package:anx_reader/service/tts/tts_handler.dart';
 import 'package:anx_reader/service/tts/models/tts_audio_chunk.dart';
 import 'package:anx_reader/service/tts/models/tts_segment.dart';
 import 'package:anx_reader/service/tts/models/tts_sentence.dart';
@@ -64,9 +65,9 @@ class OnlineTts extends BaseTts {
   Completer<void>? _playbackCompleter;
   Timer? _wordHighlightTimer;
 
-  late Function getHereFunction;
-  late Function getNextTextFunction;
-  late Function getPrevTextFunction;
+  Function? getHereFunction;
+  Function? getNextTextFunction;
+  Function? getPrevTextFunction;
   bool isInit = false;
   bool _shouldStop = false;
 
@@ -143,6 +144,13 @@ class OnlineTts extends BaseTts {
     getNextTextFunction = getNextText;
     getPrevTextFunction = getPrevText;
     isInit = true;
+  }
+
+  @override
+  void detachReader() {
+    getHereFunction = null;
+    getNextTextFunction = null;
+    getPrevTextFunction = null;
   }
 
   Future<AudioPlayer> _ensurePlayerAt(int index) async {
@@ -299,7 +307,22 @@ class OnlineTts extends BaseTts {
       _collectSentences(int count) async {
     final state = epubPlayerKey.currentState;
     if (state == null) {
-      return (newSentences: const <TtsSentence>[], reachedSectionEnd: false);
+      final params = computePrefetchParams(
+        bufferLength: _buffer.length,
+        hasCurrentSegment: _currentSegment != null,
+      );
+      final detached = TtsHandler().collectDetachedSentences(
+        count: count,
+        offset: params.offset,
+        includeCurrent: params.includeCurrent,
+        currentCfi: _currentSegment?.sentence.cfi,
+      );
+      return (
+        newSentences: detached.sentences
+            .where((sentence) => !_bufferKeys.contains(_segmentKey(sentence)))
+            .toList(),
+        reachedSectionEnd: detached.reachedEnd,
+      );
     }
 
     try {
@@ -861,6 +884,7 @@ class OnlineTts extends BaseTts {
   @override
   Future<void> dispose() async {
     await stop();
+    detachReader();
     isInit = false;
   }
 }

@@ -38,6 +38,9 @@ abstract class BaseTts {
   Future<void> init(
       Function getCurrentText, Function getNextText, Function getPrevText);
 
+  /// Release callbacks that capture a reader after its page closes.
+  void detachReader() {}
+
   Future<void> speak({String? content});
 
   /// Starts speaking directly from a specific CFI anchor in the reader.

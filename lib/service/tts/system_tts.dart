@@ -6,6 +6,7 @@ import 'package:anx_reader/utils/log/common.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/page/reading_page.dart';
 import 'package:anx_reader/service/tts/base_tts.dart';
+import 'package:anx_reader/service/tts/tts_handler.dart';
 import 'package:anx_reader/service/tts/models/tts_session_state.dart';
 import 'package:anx_reader/service/tts/models/tts_voice.dart';
 import 'package:anx_reader/service/tts/tts_service.dart';
@@ -108,6 +109,13 @@ class SystemTts extends BaseTts {
       await getDefaultEngine();
       await getDefaultVoice();
     }
+  }
+
+  @override
+  void detachReader() {
+    getHereFunction = null;
+    getNextTextFunction = null;
+    getPrevTextFunction = null;
   }
 
   void _configureProgressHandler() {
@@ -221,10 +229,10 @@ class SystemTts extends BaseTts {
 
       final player = epubPlayerKey.currentState;
       if (player == null) {
-        updateTtsState(TtsStateEnum.stopped);
-        return;
+        detail = TtsHandler().nextDetachedSentence(detail);
+      } else {
+        detail = await player.ttsNextDetail();
       }
-      detail = await player.ttsNextDetail();
     }
 
     if (gen == _generation) {
@@ -399,6 +407,7 @@ class SystemTts extends BaseTts {
 
   @override
   Future<void> dispose() async {
+    detachReader();
     _paramDebounce?.cancel();
     _generation++;
     await flutterTts.stop();

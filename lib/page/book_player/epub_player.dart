@@ -200,6 +200,8 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   final EInkRefreshController _eInkRefreshController = EInkRefreshController();
   final EInkSoftRefreshRunner _eInkSoftRefreshRunner = EInkSoftRefreshRunner();
   Timer? _progressSaveTimer;
+  Future<void>? _progressSaveFuture;
+  Object? _lastPersistedProgress;
   Timer? _batteryRefreshTimer;
   int? _cachedBatteryLevel;
 
@@ -660,11 +662,11 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
         columnThreshold: ${style.columnThreshold},
         writingMode: '${Prefs().writingMode.code}',
         textAlign: '${Prefs().textAlignment.code}',
-        backgroundImage: '$bgimgUrl',
+        backgroundImage: ${jsonEncode(bgimgUrl)},
         bgimgBlur: ${Prefs().bgimg.blur},
         bgimgOpacity: ${Prefs().bgimg.opacity},
         bgimgFit: '${Prefs().bgimgFit.code}',
-        customCSS: `${Prefs().customCSS.replaceAll('`', '\\`')}`,
+        customCSS: ${jsonEncode(Prefs().customCSS)},
         customCSSEnabled: ${Prefs().customCSSEnabled},
         useBookStyles: ${Prefs().useBookStyles},
         headingFontSize: ${style.headingFontSize},
@@ -709,7 +711,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     );
     webViewController.evaluateJavascript(source: '''
       changeStyle({
-        backgroundImage: '$bgimgUrl',
+        backgroundImage: ${jsonEncode(bgimgUrl)},
         bgimgBlur: ${bgimg.blur},
         bgimgOpacity: ${bgimg.opacity},
         bgimgFit: '${Prefs().bgimgFit.code}',
@@ -729,8 +731,8 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   void changeFont(FontModel font) {
     webViewController.evaluateJavascript(source: '''
       changeStyle({
-        fontName: '${font.name}',
-        fontPath: '${font.path}',
+        fontName: ${jsonEncode(font.name)},
+        fontPath: ${jsonEncode(font.path)},
       })
     ''');
   }
@@ -745,11 +747,11 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     ''');
   }
 
-  void goToHref(String href) =>
-      webViewController.evaluateJavascript(source: "goToHref('$href')");
+  void goToHref(String href) => webViewController.evaluateJavascript(
+      source: 'goToHref(${jsonEncode(href)})');
 
-  void goToCfi(String cfi) =>
-      webViewController.evaluateJavascript(source: "goToCfi('$cfi')");
+  void goToCfi(String cfi) => webViewController.evaluateJavascript(
+      source: 'goToCfi(${jsonEncode(cfi)})');
 
   void addAnnotation(BookNote bookNote) {
     final encodedNote = jsonEncode(bookNote.content.replaceAll('\n', ' '));
@@ -772,11 +774,12 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   }
 
   void addBookmark(BookmarkModel bookmark) {
+    final encodedCfi = jsonEncode(bookmark.cfi);
     webViewController.evaluateJavascript(source: '''
       addAnnotation({
         id: ${bookmark.id},
         type: 'bookmark',
-        value: '${bookmark.cfi}',
+        value: $encodedCfi,
         color: '#000000',
         note: 'None',
       })
@@ -789,8 +792,9 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
       ''');
   }
 
-  void removeAnnotation(String annotationKey) => webViewController
-      .evaluateJavascript(source: "removeAnnotation('$annotationKey')");
+  void removeAnnotation(String annotationKey) =>
+      webViewController.evaluateJavascript(
+          source: 'removeAnnotation(${jsonEncode(annotationKey)})');
 
   void addDifficultyAnnotation({
     required String id,
@@ -825,7 +829,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     _clearSearchHighlights();
     ref.read(tocSearchProvider.notifier).start(sanitized);
     webViewController.evaluateJavascript(source: '''
-      search('$sanitized', {
+      search(${jsonEncode(sanitized)}, {
         'scope': 'book',
         'matchCase': false,
         'matchDiacritics': false,
@@ -1099,8 +1103,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     }
 
     final result = await webViewController.callAsyncJavaScript(
-      functionBody:
-          'return await getChapterContentByHref("${href.replaceAll('"', '\\"')}")',
+      functionBody: 'return await getChapterContentByHref(${jsonEncode(href)})',
     );
 
     final value = result?.value;
@@ -2202,32 +2205,64 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
       return;
     }
 
-    Prefs().setBookTranslationProgress(
-      widget.book.id,
-      _activeTranslationMode,
-      cfi: cfi,
-      percentage: percentage,
+    final savedCfi = cfi;
+    final savedPercentage = percentage;
+    final savedChapterHref = chapterHref;
+    final savedChapterTitle = chapterTitle;
+    final savedMode = _activeTranslationMode;
+    final snapshot = (
+      savedCfi,
+      savedPercentage,
+      savedChapterHref,
+      savedChapterTitle,
+      savedMode
     );
+    final previous = _progressSaveFuture;
+    final current = () async {
+      if (previous != null) await previous;
+      if (_lastPersistedProgress == snapshot) return;
+      try {
+        Prefs().setBookTranslationProgress(
+          widget.book.id,
+          savedMode,
+          cfi: savedCfi,
+          percentage: savedPercentage,
+        );
 
-    final book = widget.book;
-    if (_activeTranslationMode == TranslationModeEnum.off) {
-      book.lastReadPosition = cfi;
-    }
-    book.readingPercentage = percentage;
-    await bookDao.updateBook(book);
-    final deviceId = await ReadingDeviceIdentity().getOrCreate();
-    await readingAgentSyncDao.savePosition(BookDeviceReadingPosition(
-      bookId: book.id,
-      deviceId: deviceId,
-      cfi: cfi,
-      progress: percentage,
-      chapterHref: chapterHref,
-      chapterTitle: chapterTitle,
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
-    ));
-    if (refreshBookList && mounted) {
-      ref.read(bookListProvider.notifier).refresh();
-    }
+        final book = widget.book.copyWith(
+          lastReadPosition: savedMode == TranslationModeEnum.off
+              ? savedCfi
+              : widget.book.lastReadPosition,
+          readingPercentage: savedPercentage,
+        );
+        await bookDao.updateBook(book);
+        widget.book.lastReadPosition = book.lastReadPosition;
+        widget.book.readingPercentage = book.readingPercentage;
+        widget.book.updateTime = book.updateTime;
+        final deviceId = await ReadingDeviceIdentity().getOrCreate();
+        await readingAgentSyncDao.savePosition(BookDeviceReadingPosition(
+          bookId: book.id,
+          deviceId: deviceId,
+          cfi: savedCfi,
+          progress: savedPercentage,
+          chapterHref: savedChapterHref,
+          chapterTitle: savedChapterTitle,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        ));
+        _lastPersistedProgress = snapshot;
+        if (refreshBookList && mounted) {
+          ref.read(bookListProvider.notifier).refresh();
+        }
+      } catch (e, stackTrace) {
+        AnxLog.severe(
+            'Failed to save reading progress for book ${widget.book.id}',
+            e,
+            stackTrace);
+      }
+    }();
+    _progressSaveFuture = current;
+    await current;
+    if (identical(_progressSaveFuture, current)) _progressSaveFuture = null;
   }
 
   String? _savedCfiForMode(TranslationModeEnum mode) {
@@ -2280,7 +2315,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
     _bookResource?.revoke();
     _bookResource = null;
     _animationController?.dispose();
-    saveReadingProgress();
+    unawaited(saveReadingProgress());
     removeOverlay();
     super.dispose();
   }

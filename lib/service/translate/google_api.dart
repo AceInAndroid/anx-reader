@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:anx_reader/enums/lang_list.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/service/config/config_item.dart';
@@ -63,7 +65,18 @@ class GoogleApiTranslateProvider extends TranslateServiceProvider {
 
       final uri = Uri.parse(_urlGoogleApi).replace(queryParameters: params);
 
-      final response = await Dio().post(uri.toString());
+      final cancelToken = CancelToken();
+      final response = await Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 20),
+      )).post(uri.toString(), cancelToken: cancelToken).timeout(
+        const Duration(seconds: 30),
+        onTimeout: () {
+          cancelToken.cancel('Translation request timed out');
+          throw TimeoutException('Google translation request timed out');
+        },
+      );
 
       if (response.statusCode == 200) {
         final data = response.data;

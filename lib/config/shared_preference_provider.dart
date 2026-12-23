@@ -115,6 +115,25 @@ class Prefs extends ChangeNotifier {
     initPrefs();
   }
 
+  final Set<String> _reportedCorruptKeys = {};
+
+  void _reportCorruptJson(String key, Object error) {
+    if (_reportedCorruptKeys.add(key)) {
+      AnxLog.warning('Prefs: Failed to decode $key: $error');
+    }
+  }
+
+  T _readJsonOr<T>(String key, T fallback, T Function(dynamic) decode) {
+    final raw = prefs.getString(key);
+    if (raw == null) return fallback;
+    try {
+      return decode(jsonDecode(raw));
+    } catch (e) {
+      _reportCorruptJson(key, e);
+      return fallback;
+    }
+  }
+
   static const String _chapterSplitSelectedRuleKey =
       'chapterSplitSelectedRuleId';
   static const String _chapterSplitCustomRulesKey = 'chapterSplitCustomRules';
@@ -124,6 +143,7 @@ class Prefs extends ChangeNotifier {
 
   Future<void> initPrefs() async {
     prefs = await SharedPreferences.getInstance();
+    _reportedCorruptKeys.clear();
     for (final skill in customReadingSkills()) {
       ReadingSkillRegistry.registerCustom(skill);
     }
@@ -301,9 +321,14 @@ class Prefs extends ChangeNotifier {
   }
 
   BookStyle get bookStyle {
-    String? bookStyleJson = prefs.getString('readStyle');
-    if (bookStyleJson == null) return BookStyle();
-    return BookStyle.fromJson(bookStyleJson);
+    final raw = prefs.getString('readStyle');
+    if (raw == null) return BookStyle();
+    try {
+      return BookStyle.fromJson(raw);
+    } catch (e) {
+      _reportCorruptJson('readStyle', e);
+      return BookStyle();
+    }
   }
 
   void removeBookStyle() {
@@ -369,9 +394,9 @@ class Prefs extends ChangeNotifier {
   }
 
   Map<String, dynamic> getSyncInfo(SyncProtocol protocol) {
-    String? syncInfoJson = prefs.getString('${protocol.name}Info');
-    if (syncInfoJson == null) return {};
-    return Map<String, dynamic>.from(jsonDecode(syncInfoJson));
+    final key = '${protocol.name}Info';
+    return _readJsonOr(key, <String, dynamic>{},
+        (value) => Map<String, dynamic>.from(value as Map));
   }
 
   setSyncInfo(SyncProtocol protocol, Map<String, dynamic>? info) {
@@ -1284,11 +1309,11 @@ class Prefs extends ChangeNotifier {
   }
 
   WindowInfo get windowInfo {
-    String? windowInfoJson = prefs.getString('windowInfo');
-    if (windowInfoJson == null) {
-      return const WindowInfo(x: 0, y: 0, width: 0, height: 0);
-    }
-    return WindowInfo.fromJson(jsonDecode(windowInfoJson));
+    return _readJsonOr(
+      'windowInfo',
+      const WindowInfo(x: 0, y: 0, width: 0, height: 0),
+      (value) => WindowInfo.fromJson(value),
+    );
   }
 
   /// Custom storage path for Windows/macOS
@@ -1309,12 +1334,10 @@ class Prefs extends ChangeNotifier {
   }
 
   Map<String, String> getAiConfig(String identifier) {
-    String? aiConfigJson = prefs.getString('aiConfig_$identifier');
-    if (aiConfigJson == null) {
-      return {};
-    }
-    Map<String, dynamic> decoded = jsonDecode(aiConfigJson);
-    return decoded.map((key, value) => MapEntry(key, value.toString()));
+    return _readJsonOr('aiConfig_$identifier', <String, String>{}, (value) {
+      final decoded = Map<String, dynamic>.from(value as Map);
+      return decoded.map((key, value) => MapEntry(key, value.toString()));
+    });
   }
 
   set selectedAiService(String identifier) {
@@ -1710,57 +1733,62 @@ class Prefs extends ChangeNotifier {
   }
 
   ReadingInfoModel get readingInfo {
-    String? readingInfoJson = prefs.getString('readingInfo');
-    if (readingInfoJson == null) {
+    try {
+      String? readingInfoJson = prefs.getString('readingInfo');
+      if (readingInfoJson == null) {
+        return ReadingInfoModel();
+      }
+      final Map<String, dynamic> json = Map<String, dynamic>.from(
+        jsonDecode(readingInfoJson),
+      );
+      if (json.containsKey('header') || json.containsKey('footer')) {
+        return ReadingInfoModel.fromJson(json);
+      }
+
+      return ReadingInfoModel(
+        header: ReadingInfoSectionModel(
+          left: _decodeReadingInfoEnum(
+            json['headerLeft'],
+            ReadingInfoEnum.chapterTitle,
+          ),
+          center: _decodeReadingInfoEnum(
+            json['headerCenter'],
+            ReadingInfoEnum.none,
+          ),
+          right: _decodeReadingInfoEnum(
+            json['headerRight'],
+            ReadingInfoEnum.none,
+          ),
+          verticalMargin: prefs.getDouble('pageHeaderMargin') ??
+              MediaQuery.of(navigatorKey.currentContext!).padding.bottom,
+          leftMargin: prefs.getDouble('pageHeaderLeftMargin') ?? 20,
+          rightMargin: prefs.getDouble('pageHeaderRightMargin') ?? 20,
+          fontSize: prefs.getDouble('pageHeaderFontSize') ?? 10,
+        ),
+        footer: ReadingInfoSectionModel(
+          left: _decodeReadingInfoEnum(
+            json['footerLeft'],
+            ReadingInfoEnum.batteryAndTime,
+          ),
+          center: _decodeReadingInfoEnum(
+            json['footerCenter'],
+            ReadingInfoEnum.chapterProgress,
+          ),
+          right: _decodeReadingInfoEnum(
+            json['footerRight'],
+            ReadingInfoEnum.bookProgress,
+          ),
+          verticalMargin: prefs.getDouble('pageFooterMargin') ??
+              MediaQuery.of(navigatorKey.currentContext!).padding.bottom,
+          leftMargin: prefs.getDouble('pageFooterLeftMargin') ?? 20,
+          rightMargin: prefs.getDouble('pageFooterRightMargin') ?? 20,
+          fontSize: prefs.getDouble('pageFooterFontSize') ?? 10,
+        ),
+      );
+    } catch (e) {
+      _reportCorruptJson('readingInfo', e);
       return ReadingInfoModel();
     }
-    final Map<String, dynamic> json = Map<String, dynamic>.from(
-      jsonDecode(readingInfoJson),
-    );
-    if (json.containsKey('header') || json.containsKey('footer')) {
-      return ReadingInfoModel.fromJson(json);
-    }
-
-    return ReadingInfoModel(
-      header: ReadingInfoSectionModel(
-        left: _decodeReadingInfoEnum(
-          json['headerLeft'],
-          ReadingInfoEnum.chapterTitle,
-        ),
-        center: _decodeReadingInfoEnum(
-          json['headerCenter'],
-          ReadingInfoEnum.none,
-        ),
-        right: _decodeReadingInfoEnum(
-          json['headerRight'],
-          ReadingInfoEnum.none,
-        ),
-        verticalMargin: prefs.getDouble('pageHeaderMargin') ??
-            MediaQuery.of(navigatorKey.currentContext!).padding.bottom,
-        leftMargin: prefs.getDouble('pageHeaderLeftMargin') ?? 20,
-        rightMargin: prefs.getDouble('pageHeaderRightMargin') ?? 20,
-        fontSize: prefs.getDouble('pageHeaderFontSize') ?? 10,
-      ),
-      footer: ReadingInfoSectionModel(
-        left: _decodeReadingInfoEnum(
-          json['footerLeft'],
-          ReadingInfoEnum.batteryAndTime,
-        ),
-        center: _decodeReadingInfoEnum(
-          json['footerCenter'],
-          ReadingInfoEnum.chapterProgress,
-        ),
-        right: _decodeReadingInfoEnum(
-          json['footerRight'],
-          ReadingInfoEnum.bookProgress,
-        ),
-        verticalMargin: prefs.getDouble('pageFooterMargin') ??
-            MediaQuery.of(navigatorKey.currentContext!).padding.bottom,
-        leftMargin: prefs.getDouble('pageFooterLeftMargin') ?? 20,
-        rightMargin: prefs.getDouble('pageFooterRightMargin') ?? 20,
-        fontSize: prefs.getDouble('pageFooterFontSize') ?? 10,
-      ),
-    );
   }
 
   set isSystemTts(bool status) {
@@ -1962,13 +1990,11 @@ class Prefs extends ChangeNotifier {
   }
 
   Map<String, dynamic>? getTranslateServiceConfig(TranslateService service) {
-    String? configJson = prefs.getString(
+    return _readJsonOr<Map<String, dynamic>?>(
       'translateServiceConfig_${service.name}',
+      null,
+      (value) => Map<String, dynamic>.from(value as Map),
     );
-    if (configJson == null) {
-      return null;
-    }
-    return jsonDecode(configJson) as Map<String, dynamic>;
   }
 
   set iapPurchaseStatus(bool isPurchased) {
@@ -2014,15 +2040,15 @@ class Prefs extends ChangeNotifier {
   }
 
   BgimgModel get bgimg {
-    String? bgimgJson = prefs.getString('bgimg');
-    if (bgimgJson == null) {
-      return BgimgModel(
+    return _readJsonOr(
+      'bgimg',
+      BgimgModel(
         type: BgimgType.none,
         path: 'none',
         alignment: BgimgAlignment.center,
-      );
-    }
-    return BgimgModel.fromJson(jsonDecode(bgimgJson));
+      ),
+      (value) => BgimgModel.fromJson(value),
+    );
   }
 
   set bgimg(BgimgModel bgimg) {
@@ -2107,14 +2133,13 @@ class Prefs extends ChangeNotifier {
   }
 
   Map<String, TranslationModeEnum> get bookTranslationModes {
-    String? modesJson = prefs.getString('bookTranslationModes');
-    if (modesJson == null) return {};
-
-    Map<String, dynamic> decoded = jsonDecode(modesJson);
-    return decoded.map(
-      (key, value) =>
-          MapEntry(key, TranslationModeEnum.fromCode(value as String)),
-    );
+    return _readJsonOr(
+        'bookTranslationModes',
+        <String, TranslationModeEnum>{},
+        (value) => Map<String, dynamic>.from(value as Map).map(
+              (key, mode) =>
+                  MapEntry(key, TranslationModeEnum.fromCode(mode as String)),
+            ));
   }
 
   set bookTranslationModes(Map<String, TranslationModeEnum> modes) {

@@ -40,9 +40,23 @@ void main() {
       expect(parsed.fontFamily, 'Songti');
       expect(parsed.readingLineStyleEnum, ReadingLineStyle.none);
       expect(parsed.readingLineOpacity, BookStyle.defaultReadingLineOpacity);
-      expect(parsed.readingLineThickness, BookStyle.defaultReadingLineThickness);
+      expect(
+          parsed.readingLineThickness, BookStyle.defaultReadingLineThickness);
       expect(parsed.readingLineSize, BookStyle.defaultReadingLineSize);
       expect(parsed.readingLineOffset, BookStyle.defaultReadingLineOffset);
+    });
+
+    test('keeps valid fields when another stored style field is damaged', () {
+      final parsed = BookStyle.fromJson(jsonEncode({
+        'fontSize': 'broken',
+        'lineHeight': '2.1',
+        'fontFamily': 12,
+        'maxColumnCount': 'bad',
+      }));
+      expect(parsed.fontSize, BookStyle().fontSize);
+      expect(parsed.lineHeight, 2.1);
+      expect(parsed.fontFamily, BookStyle().fontFamily);
+      expect(parsed.maxColumnCount, BookStyle().maxColumnCount);
     });
 
     test('round-trips all reading line properties cleanly', () {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -77,7 +78,9 @@ class _HomePageState extends ConsumerState<HomePage> {
     super.initState();
     Prefs().addListener(_onPrefsChanged);
     if (widget.enableStartupChecks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => initAnx());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(initAnx());
+      });
     }
   }
 
@@ -133,28 +136,44 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   Future<void> initAnx() async {
+    Future<void> runStep(String name, FutureOr<void> Function() action) async {
+      try {
+        await action();
+      } catch (e, stackTrace) {
+        AnxLog.warning('Startup step $name failed', e, stackTrace);
+      }
+    }
+
+    if (!mounted) return;
     if (EnvVar.enableInAppPurchase) {
-      ref.read(iapProvider.future);
+      unawaited(runStep('iap', () async => ref.read(iapProvider.future)));
     }
-    AnxToast.init(context);
-    checkUpdate(false);
-    InitializationCheck.check();
+    await runStep('toast', () => AnxToast.init(context));
+    unawaited(runStep('update check', () => checkUpdate(false)));
+    unawaited(runStep('initialization check', InitializationCheck.check));
     if (Prefs().webdavStatus || Prefs().cloudBaseSyncEnabled) {
-      if (Prefs().webdavStatus) await Sync().init();
-      await Sync().syncData(SyncDirection.both, ref, trigger: SyncTrigger.auto);
+      if (Prefs().webdavStatus) await runStep('WebDAV init', Sync().init);
+      if (mounted) {
+        await runStep(
+            'sync',
+            () => Sync()
+                .syncData(SyncDirection.both, ref, trigger: SyncTrigger.auto));
+      }
     }
-    loadDefaultFont();
+    await runStep('default font', loadDefaultFont);
 
+    if (!mounted) return;
     if (AnxPlatform.isWindows) {
-      await _checkWindowsWebview();
+      await runStep('WebView2', _checkWindowsWebview);
     }
 
+    if (!mounted) return;
     if (AnxPlatform.isAndroid || AnxPlatform.isIOS || AnxPlatform.isOhos) {
-      receiveShareIntent(ref);
+      await runStep('share intent', () => receiveShareIntent(ref));
     }
 
-    if (DBHelper.updatedDB) {
-      _showDbUpdatedDialog();
+    if (mounted && DBHelper.updatedDB) {
+      await runStep('database notice', _showDbUpdatedDialog);
     }
   }
 

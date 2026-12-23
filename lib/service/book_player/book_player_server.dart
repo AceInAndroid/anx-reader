@@ -168,16 +168,19 @@ class Server {
       });
     }
     if (uriPath.startsWith('/foliate-js/')) {
+      final assetPath = uriPath.substring(12);
+      if (!_isSafeRelativeAssetPath(assetPath)) {
+        return shelf.Response.notFound('Resource not found');
+      }
       if (uriPath.endsWith('.epub')) {
         final data = await rootBundle.load(
-          'assets/foliate-js/${uriPath.substring(12)}',
+          'assets/foliate-js/$assetPath',
         );
         return shelf.Response.ok(data.buffer.asUint8List(), headers: {
           'Content-Type': 'application/epub+zip',
         });
       }
-      final content =
-          await _loadAsset('assets/foliate-js/${uriPath.substring(12)}');
+      final content = await _loadAsset('assets/foliate-js/$assetPath');
       return shelf.Response.ok(content, headers: {
         'Content-Type': _assetContentType(uriPath),
         'X-Content-Type-Options': 'nosniff',
@@ -292,18 +295,58 @@ class Server {
   }
 
   Future<shelf.Response> _handleBgimgRequest(shelf.Request request) async {
-    final bgimgPath = Uri.decodeComponent(request.url.path.substring(6));
+    late final String bgimgPath;
+    try {
+      bgimgPath = Uri.decodeComponent(request.url.path.substring(6));
+    } on FormatException {
+      return shelf.Response.notFound('Bgimg not found');
+    }
     ByteBuffer? file;
     if (bgimgPath.startsWith('assets/')) {
-      file = (await rootBundle.load(bgimgPath.substring(7))).buffer;
+      final assetPath = bgimgPath.substring(7);
+      const assetDir = 'assets/images/bgimg/';
+      if (!assetPath.startsWith(assetDir) ||
+          !_isSafeFileName(assetPath.substring(assetDir.length))) {
+        return shelf.Response.notFound('Bgimg not found');
+      }
+      file = (await rootBundle.load(assetPath)).buffer;
     } else if (bgimgPath.startsWith('local/')) {
-      final filePath = path.join(getBgimgDir().path, bgimgPath.substring(6));
+      final fileName = bgimgPath.substring(6);
+      if (!_isSafeFileName(fileName)) {
+        return shelf.Response.notFound('Bgimg not found');
+      }
+      final filePath = path.join(getBgimgDir().path, fileName);
+      if (await FileSystemEntity.type(filePath, followLinks: false) !=
+          FileSystemEntityType.file) {
+        return shelf.Response.notFound('Bgimg not found');
+      }
       file = (await File(filePath).readAsBytes()).buffer;
     } else {
       return shelf.Response.notFound('Bgimg not found');
     }
     return shelf.Response.ok(file.asUint8List(),
         headers: {'Content-Type': 'image/png'});
+  }
+
+  bool _isSafeFileName(String name) =>
+      name.isNotEmpty &&
+      name != '.' &&
+      name != '..' &&
+      !name.contains('/') &&
+      !name.contains('\\') &&
+      !path.isAbsolute(name);
+
+  bool _isSafeRelativeAssetPath(String value) {
+    if (value.isEmpty || value.contains('\\')) return false;
+    try {
+      final decoded = Uri.decodeComponent(value);
+      return decoded.split('/').every(
+            (segment) =>
+                segment.isNotEmpty && segment != '.' && segment != '..',
+          );
+    } on FormatException {
+      return false;
+    }
   }
 }
 

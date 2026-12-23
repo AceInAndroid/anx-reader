@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:anx_reader/enums/lang_list.dart';
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/service/config/config_item.dart';
@@ -67,10 +69,24 @@ class MicrosoftApiTranslateProvider extends TranslateServiceProvider {
         if (region.isNotEmpty) 'Ocp-Apim-Subscription-Region': region,
       };
 
-      final response = await Dio().post(
+      final cancelToken = CancelToken();
+      final response = await Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 20),
+      ))
+          .post(
         uri.toString(),
         data: body,
         options: Options(headers: headers),
+        cancelToken: cancelToken,
+      )
+          .timeout(
+        const Duration(seconds: 30),
+        onTimeout: () {
+          cancelToken.cancel('Translation request timed out');
+          throw TimeoutException('Microsoft translation request timed out');
+        },
       );
 
       if (response.statusCode == 200 &&

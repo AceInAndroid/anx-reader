@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/service/book_player/book_player_server.dart';
+import 'package:anx_reader/utils/get_path/get_base_path.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,6 +10,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tempDirectory;
   late File bookFile;
+  late String previousDocumentPath;
 
   setUpAll(() async {
     HttpOverrides.global = null;
@@ -17,14 +19,51 @@ void main() {
   });
 
   setUp(() async {
+    previousDocumentPath = documentPath;
     tempDirectory = await Directory.systemTemp.createTemp('anx-server-test-');
+    documentPath = tempDirectory.path;
     bookFile = File('${tempDirectory.path}/sample book.pdf');
     await bookFile.writeAsBytes(List<int>.generate(32, (index) => index));
   });
 
   tearDown(() async {
     await Server().stop();
+    documentPath = previousDocumentPath;
     await tempDirectory.delete(recursive: true);
+  });
+
+  test('serves a local background image only by its file name', () async {
+    final bgimgDir = Directory('${tempDirectory.path}/bgimg');
+    await bgimgDir.create();
+    final image = File('${bgimgDir.path}/reader cover.png');
+    await image.writeAsBytes([1, 2, 3]);
+    await Server().ensureStarted();
+
+    final allowed = await _request(
+      '${Server().origin}/bgimg/local/reader%20cover.png',
+    );
+    expect(allowed.statusCode, HttpStatus.ok);
+    expect(await _readBytes(allowed), [1, 2, 3]);
+
+    final nested = await _request(
+      '${Server().origin}/bgimg/local/nested%2Freader%20cover.png',
+    );
+    expect(nested.statusCode, HttpStatus.notFound);
+    await nested.drain<void>();
+  });
+
+  test('serves bundled reader and background assets', () async {
+    await Server().ensureStarted();
+
+    final reader = await _request('${Server().origin}/foliate-js/index.html');
+    expect(reader.statusCode, HttpStatus.ok);
+    await reader.drain<void>();
+
+    final background = await _request(
+      '${Server().origin}/bgimg/assets/assets/images/bgimg/bg1.jpg',
+    );
+    expect(background.statusCode, HttpStatus.ok);
+    await background.drain<void>();
   });
 
   test('ensureStarted is idempotent for concurrent callers', () async {

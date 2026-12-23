@@ -8,6 +8,8 @@ import 'package:anx_reader/models/book.dart';
 import 'package:anx_reader/page/reading_page.dart';
 import 'package:anx_reader/service/tts/base_tts.dart';
 import 'package:anx_reader/service/tts/models/tts_session_state.dart';
+import 'package:anx_reader/service/tts/models/detached_tts_chapter.dart';
+import 'package:anx_reader/service/tts/models/tts_sentence.dart';
 import 'package:anx_reader/service/tts/tts_ambient_audio.dart';
 import 'package:anx_reader/service/tts/tts_factory.dart';
 import 'package:anx_reader/service/tts/tts_service.dart';
@@ -39,9 +41,11 @@ class TtsHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Function? _getCurrentText;
   Function? _getNextText;
   Function? _getPrevText;
+  int _readerBindingGeneration = 0;
   BaseTts? _attachedTts;
   Timer? _sleepTimer;
   Book? _activeBook;
+  DetachedTtsChapter? _detachedChapter;
 
   Book? get activeBook => _activeBook;
 
@@ -83,6 +87,7 @@ class TtsHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// Binds the active book to the TTS session and restores any per-book
   /// voice/rate preference if enabled.
   Future<void> bindBook(Book book) async {
+    if (_activeBook?.id != book.id) _detachedChapter = null;
     _activeBook = book;
     sessionNotifier.value = sessionNotifier.value.copyWith(
       activeBookId: book.id,
@@ -213,6 +218,8 @@ class TtsHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     final chapterUpdated = resolvedChapter.isNotEmpty &&
         resolvedChapter != sessionNotifier.value.chapterTitle;
 
+    if (!chapterUpdated) _detachedChapter?.advanceTo(detail);
+
     sessionNotifier.value = sessionNotifier.value.copyWith(
       state: TtsStateEnum.playing,
       currentText: detail.text,
@@ -230,12 +237,15 @@ class TtsHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
     if (chapterUpdated) {
       _updateMediaItem(chapterTitleOverride: resolvedChapter);
+      _detachedChapter = null;
+      await _captureChapterSentences();
     }
     return true;
   }
 
   Future<void> init(Function getCurrentText, Function getNextText,
       Function getPrevText) async {
+    final binding = ++_readerBindingGeneration;
     _getCurrentText = getCurrentText;
     _getNextText = getNextText;
     _getPrevText = getPrevText;
@@ -243,8 +253,62 @@ class TtsHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     if (playerBook != null && _activeBook?.id != playerBook.id) {
       await bindBook(playerBook);
     }
+    if (binding != _readerBindingGeneration ||
+        epubPlayerKey.currentState == null) {
+      return;
+    }
     _attachTtsListeners();
     await tts.init(getCurrentText, getNextText, getPrevText);
+    if (binding != _readerBindingGeneration) {
+      tts.detachReader();
+      return;
+    }
+    await _captureChapterSentences();
+  }
+
+  Future<void> _captureChapterSentences() async {
+    final player = epubPlayerKey.currentState;
+    if (player == null) return;
+    try {
+      final chapter = await player.ttsGetChapterSentences();
+      _detachedChapter =
+          DetachedTtsChapter(chapter.sentences, chapter.currentIndex);
+    } catch (e, stackTrace) {
+      _detachedChapter = null;
+      AnxLog.warning('Unable to cache TTS chapter', e, stackTrace);
+    }
+  }
+
+  TtsSentenceDetail? nextDetachedSentence(TtsSentenceDetail after) {
+    return _detachedChapter?.nextAfter(
+      after,
+      chapterTitle: sessionNotifier.value.chapterTitle,
+    );
+  }
+
+  ({List<TtsSentence> sentences, bool reachedEnd}) collectDetachedSentences({
+    required int count,
+    required int offset,
+    required bool includeCurrent,
+    String? currentCfi,
+  }) {
+    if (_detachedChapter == null) {
+      return (sentences: const <TtsSentence>[], reachedEnd: true);
+    }
+    return _detachedChapter!.collect(
+      count: count,
+      offset: offset,
+      includeCurrent: includeCurrent,
+      currentCfi: currentCfi ?? sessionNotifier.value.currentCfi,
+    );
+  }
+
+  void detachReader() {
+    _readerBindingGeneration++;
+    _getCurrentText = null;
+    _getNextText = null;
+    _getPrevText = null;
+    tts.detachReader();
   }
 
   Future<void> switchTtsType(String serviceId) async {

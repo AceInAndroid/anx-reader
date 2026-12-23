@@ -67,46 +67,51 @@ void importBookList(List<File> fileList, BuildContext context, WidgetRef ref) {
         .contains(file.path.split('.').last.toLowerCase());
   }).toList();
 
-  _checkDuplicatesAndShowDialog(
+  unawaited(_checkDuplicatesAndShowDialog(
     supportedFiles,
     unsupportedFiles,
     fileList,
     context,
     ref,
-  );
+  ).catchError((Object error, StackTrace stackTrace) {
+    AnxLog.severe('Book import setup failed', error, stackTrace);
+  }));
 }
 
-void _checkDuplicatesAndShowDialog(
+Future<void> _checkDuplicatesAndShowDialog(
     List<File> supportedFiles,
     List<File> unsupportedFiles,
     List<File> fileList,
     BuildContext context,
     WidgetRef ref) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  BuildContext? progressDialogContext;
   showDialog(
     context: context,
     barrierDismissible: false,
-    builder: (context) => AlertDialog(
-      title: Text(L10n.of(context).md5Calculating),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 16),
-          Text(L10n.of(context).md5Calculating),
-        ],
-      ),
-    ),
+    builder: (context) {
+      progressDialogContext = context;
+      return AlertDialog(
+        title: Text(L10n.of(context).md5Calculating),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(L10n.of(context).md5Calculating),
+          ],
+        ),
+      );
+    },
   );
 
+  List<File> duplicateFiles = [];
+  List<File> uniqueFiles = supportedFiles;
+  Map<String, Book> duplicateInfo = {};
   try {
     final filePaths = supportedFiles.map((f) => f.path).toList();
     final checkResults = await MD5Service.checkImportFiles(filePaths);
-
-    Navigator.of(context).pop();
-
-    List<File> duplicateFiles = [];
-    List<File> uniqueFiles = [];
-    Map<String, Book> duplicateInfo = {};
+    uniqueFiles = [];
 
     for (int i = 0; i < supportedFiles.length; i++) {
       final file = supportedFiles[i];
@@ -119,7 +124,21 @@ void _checkDuplicatesAndShowDialog(
         uniqueFiles.add(file);
       }
     }
-
+  } catch (e) {
+    AnxLog.severe('MD5 check failed: $e');
+    uniqueFiles = supportedFiles;
+    duplicateFiles = [];
+    duplicateInfo = {};
+  } finally {
+    if (navigator.mounted &&
+        (progressDialogContext == null ||
+            (progressDialogContext!.mounted &&
+                ModalRoute.of(progressDialogContext!)?.isCurrent == true))) {
+      navigator.pop();
+    }
+  }
+  if (!navigator.mounted) return;
+  try {
     _showImportDialog(
       uniqueFiles,
       duplicateFiles,
@@ -129,16 +148,7 @@ void _checkDuplicatesAndShowDialog(
       ref,
     );
   } catch (e) {
-    Navigator.of(navigatorKey.currentContext!).pop();
-    AnxLog.severe('MD5 check failed: $e');
-    _showImportDialog(
-      supportedFiles,
-      [],
-      {},
-      unsupportedFiles,
-      fileList,
-      ref,
-    );
+    AnxLog.severe('Failed to show import dialog: $e');
   }
 }
 
@@ -152,10 +162,16 @@ void _showImportDialog(
 ) {
   // delete unsupported files
   for (var file in unsupportedFiles) {
-    file.deleteSync();
+    try {
+      file.deleteSync();
+    } catch (e) {
+      AnxLog.warning(
+          'Failed to delete unsupported import file ${file.path}: $e');
+    }
   }
 
-  BuildContext context = navigatorKey.currentContext!;
+  final context = navigatorKey.currentContext;
+  if (context == null) return;
 
   Widget bookItem(
     String filePath,

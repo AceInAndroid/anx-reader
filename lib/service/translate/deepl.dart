@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:anx_reader/l10n/generated/L10n.dart';
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/enums/lang_list.dart';
@@ -81,13 +83,27 @@ class DeepLTranslateProvider extends TranslateServiceProvider {
         'Content-Type': 'application/json',
       };
 
-      final response = await Dio().post(
+      final cancelToken = CancelToken();
+      final response = await Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 20),
+      ))
+          .post(
         config['api_url'] ?? _deeplApiUrl,
         data: params,
         options: Options(
           headers: headers,
           validateStatus: (status) => true,
         ),
+        cancelToken: cancelToken,
+      )
+          .timeout(
+        const Duration(seconds: 30),
+        onTimeout: () {
+          cancelToken.cancel('Translation request timed out');
+          throw TimeoutException('DeepL translation request timed out');
+        },
       );
 
       if (response.statusCode != 200) {

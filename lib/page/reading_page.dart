@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'dart:math' as math;
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
+import 'package:anx_reader/utils/log/common.dart';
 import 'package:anx_reader/config/feature_flags.dart';
 import 'package:anx_reader/dao/reading_time.dart';
 import 'package:anx_reader/dao/theme.dart';
@@ -394,20 +395,29 @@ class ReadingPageState extends ConsumerState<ReadingPage>
         startedAt: _sessionStart,
       ),
     ]);
-    unawaited(
-      readingStateSaved.whenComplete(() {
+    unawaited(() async {
+      try {
+        await readingStateSaved;
+      } catch (e, stackTrace) {
+        AnxLog.severe('Failed to finish reading state', e, stackTrace);
+      } finally {
         ReadingActivityCoordinator.instance.finishReading(this);
-        return Sync().syncData(
-          SyncDirection.both,
-          null,
-          trigger: SyncTrigger.auto,
-        );
-      }),
-    );
+        try {
+          await Sync().syncData(
+            SyncDirection.both,
+            null,
+            trigger: SyncTrigger.auto,
+          );
+        } catch (e, stackTrace) {
+          AnxLog.warning('Failed to sync after reading', e, stackTrace);
+        }
+      }
+    }());
     _sessionStart = null;
     if (!Prefs().ttsContinueInBackground) {
       audioHandler.stop();
     }
+    TtsHandler().detachReader();
     // if (_volumeKeyListenerAttached) {
     //   unawaited(_volumeKeyBoard.removeListener());
     // }
