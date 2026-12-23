@@ -8,6 +8,7 @@ import 'package:anx_reader/page/reading_page.dart';
 import 'package:anx_reader/page/settings_page/subpage/fonts.dart';
 import 'package:anx_reader/service/book_player/book_player_server.dart';
 import 'package:anx_reader/service/font.dart';
+import 'package:anx_reader/service/wireless_transfer_server.dart';
 import 'package:anx_reader/utils/font_parser.dart';
 import 'package:anx_reader/utils/get_path/get_base_path.dart';
 import 'package:anx_reader/widgets/icon_and_text.dart';
@@ -59,6 +60,22 @@ class StyleWidget extends StatefulWidget {
 class StyleWidgetState extends State<StyleWidget> {
   BookStyle bookStyle = Prefs().bookStyle;
   int? currentThemeId = Prefs().readTheme.id;
+
+  @override
+  void initState() {
+    super.initState();
+    WirelessTransferServer().fontUploadRevision.addListener(_refreshFonts);
+  }
+
+  void _refreshFonts() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    WirelessTransferServer().fontUploadRevision.removeListener(_refreshFonts);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -127,13 +144,17 @@ class StyleWidgetState extends State<StyleWidget> {
     //   }
     // });
     // name = 'customFont' + index
-    for (int i = 0; i < fontDir.listSync().length; i++) {
-      File element = fontDir.listSync()[i] as File;
+    final files = fontDir.listSync().whereType<File>().where((file) {
+      final ext = file.path.split('.').last.toLowerCase();
+      return ext == 'ttf' || ext == 'otf';
+    }).toList();
+    for (int i = 0; i < files.length; i++) {
+      File element = files[i];
       fontList.add(FontModel(
         label: getFontNameFromFile(element),
         name: 'customFont$i',
         path:
-            'http://127.0.0.1:${Server().port}/fonts/${element.path.split(Platform.pathSeparator).last}',
+            'http://127.0.0.1:${Server().port}/fonts/${Uri.encodeComponent(element.path.split(Platform.pathSeparator).last)}',
       ));
     }
 

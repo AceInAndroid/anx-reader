@@ -76,6 +76,9 @@ h1 {
   box-shadow: var(--shadow);
   backdrop-filter: blur(18px);
 }
+.mode-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+.mode-tab { flex: 1; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: transparent; color: var(--text); cursor: pointer; font-weight: 700; }
+.mode-tab.active { background: var(--primary); color: #fff; }
 .drop-zone {
   display: grid;
   min-height: 230px;
@@ -231,15 +234,19 @@ input[type="file"] { display: none; }
   <section class="hero">
     <div class="eyebrow">Anx Reader</div>
     <h1>无线传书</h1>
-    <p class="subtitle">把电脑或另一台手机里的书拖到这里。请保持两台设备在同一个 Wi-Fi 或局域网内。</p>
+    <p class="subtitle">把电脑或另一台手机里的书籍和字体传到 Anx Reader。请保持两台设备在同一个 Wi-Fi 或局域网内。</p>
   </section>
 
   <section class="panel">
+    <div class="mode-tabs">
+      <button type="button" class="mode-tab active" id="bookTab">传书</button>
+      <button type="button" class="mode-tab" id="fontTab">传字体</button>
+    </div>
     <div class="drop-zone" id="dropZone">
       <div class="drop-content">
         <div class="drop-icon">A</div>
-        <div class="drop-title">拖拽书籍到这里，或点击选择文件</div>
-        <div class="drop-hint">支持 EPUB、PDF、TXT、MOBI、AZW3、FB2，单文件最大 500MB</div>
+        <div class="drop-title" id="dropTitle">拖拽书籍到这里，或点击选择文件</div>
+        <div class="drop-hint" id="dropHint">支持 EPUB、PDF、TXT、MOBI、AZW3、FB2，单文件最大 500MB</div>
       </div>
       <input type="file" id="fileInput" multiple accept=".epub,.pdf,.txt,.mobi,.azw3,.fb2">
     </div>
@@ -256,8 +263,11 @@ input[type="file"] { display: none; }
 </main>
 
 <script>
-const supportedExtensions = new Set(['epub', 'pdf', 'txt', 'mobi', 'azw3', 'fb2']);
-const maxFileSize = 500 * 1024 * 1024;
+const modes = {
+  book: { extensions: new Set(['epub', 'pdf', 'txt', 'mobi', 'azw3', 'fb2']), maxSize: 500 * 1024 * 1024, endpoint: '/upload-file', label: '书籍' },
+  font: { extensions: new Set(['ttf', 'otf']), maxSize: 100 * 1024 * 1024, endpoint: '/upload-font', label: '字体' },
+};
+let mode = 'book';
 
 const dropZone = document.getElementById('dropZone');
 const fileInput = document.getElementById('fileInput');
@@ -265,8 +275,29 @@ const fileList = document.getElementById('fileList');
 const uploadBtn = document.getElementById('uploadBtn');
 const statusDot = document.getElementById('statusDot');
 const statusText = document.getElementById('statusText');
+const dropTitle = document.getElementById('dropTitle');
+const dropHint = document.getElementById('dropHint');
+const bookTab = document.getElementById('bookTab');
+const fontTab = document.getElementById('fontTab');
 
 let selectedFiles = [];
+bookTab.addEventListener('click', () => switchMode('book'));
+fontTab.addEventListener('click', () => switchMode('font'));
+
+function switchMode(nextMode) {
+  if (uploadBtn.disabled || mode === nextMode) return;
+  mode = nextMode;
+  selectedFiles = [];
+  fileInput.value = '';
+  fileInput.accept = mode === 'font' ? '.ttf,.otf' : '.epub,.pdf,.txt,.mobi,.azw3,.fb2';
+  bookTab.classList.toggle('active', mode === 'book');
+  fontTab.classList.toggle('active', mode === 'font');
+  dropTitle.textContent = mode === 'font' ? '拖拽字体到这里，或点击选择文件' : '拖拽书籍到这里，或点击选择文件';
+  dropHint.textContent = mode === 'font' ? '支持 TTF、OTF，单文件最大 100MB；上传后可在阅读设置中切换字体' : '支持 EPUB、PDF、TXT、MOBI、AZW3、FB2，单文件最大 500MB';
+  uploadBtn.textContent = `上传选中的${modes[mode].label}`;
+  uploadBtn.hidden = true;
+  fileList.replaceChildren();
+}
 
 dropZone.addEventListener('click', () => fileInput.click());
 dropZone.addEventListener('dragover', event => {
@@ -335,21 +366,22 @@ async function uploadSelectedFiles() {
 
   uploadBtn.disabled = true;
   uploadBtn.textContent = '上传中...';
+  const endpoint = modes[mode].endpoint;
 
   for (const file of filesToUpload) {
     const index = selectedFiles.indexOf(file);
-    await uploadFile(file, index);
+    await uploadFile(file, index, endpoint);
   }
 
   uploadBtn.disabled = false;
-  uploadBtn.textContent = '上传选中的书籍';
+  uploadBtn.textContent = `上传选中的${modes[mode].label}`;
   selectedFiles = [];
   fileInput.value = '';
   uploadBtn.hidden = true;
   await checkStatus();
 }
 
-async function uploadFile(file, index) {
+async function uploadFile(file, index, endpoint) {
   const statusEl = document.getElementById(`status-${index}`);
   const progressEl = document.getElementById(`progress-${index}`);
   const fillEl = document.getElementById(`fill-${index}`);
@@ -360,7 +392,7 @@ async function uploadFile(file, index) {
   fillEl.style.width = '0%';
 
   try {
-    const result = await sendFile(file, progress => {
+    const result = await sendFile(file, endpoint, progress => {
       fillEl.style.width = `${progress}%`;
     });
     const first = result.results && result.results[0];
@@ -378,7 +410,7 @@ async function uploadFile(file, index) {
   }
 }
 
-function sendFile(file, onProgress) {
+function sendFile(file, endpoint, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.upload.addEventListener('progress', event => {
@@ -392,7 +424,7 @@ function sendFile(file, onProgress) {
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve(data);
         } else {
-          reject(new Error(data.error || `HTTP ${xhr.status}`));
+          reject(new Error(data.results?.[0]?.error || data.error || `HTTP ${xhr.status}`));
         }
       } catch (error) {
         reject(error);
@@ -400,7 +432,7 @@ function sendFile(file, onProgress) {
     });
     xhr.addEventListener('error', () => reject(new Error('网络连接失败')));
     xhr.addEventListener('abort', () => reject(new Error('上传已取消')));
-    xhr.open('POST', '/upload-file');
+    xhr.open('POST', endpoint);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
     xhr.setRequestHeader('X-File-Size', String(file.size));
@@ -427,11 +459,11 @@ async function checkStatus() {
 
 function validateFile(file) {
   const extension = fileExtension(file.name);
-  if (!supportedExtensions.has(extension)) {
+  if (!modes[mode].extensions.has(extension)) {
     return '不支持的格式';
   }
-  if (file.size > maxFileSize) {
-    return '文件超过 500MB';
+  if (file.size > modes[mode].maxSize) {
+    return `文件超过 ${modes[mode].maxSize / (1024 * 1024)}MB`;
   }
   return null;
 }

@@ -99,7 +99,7 @@ class Server {
     } else if (uriPath.startsWith('/fonts/')) {
       Directory fontDir = getFontDir();
       final file = File(
-          '${fontDir.path}/${path.basename(Uri.decodeComponent(uriPath))}');
+          '${fontDir.path}/${path.basename(request.requestedUri.pathSegments.last)}');
       if (!file.existsSync()) {
         return shelf.Response.notFound('Font not found');
       }

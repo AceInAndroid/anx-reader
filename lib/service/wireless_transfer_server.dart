@@ -8,7 +8,9 @@ import 'package:anx_reader/models/book.dart';
 import 'package:anx_reader/service/md5_service.dart';
 import 'package:anx_reader/utils/get_path/get_base_path.dart';
 import 'package:anx_reader/utils/get_path/get_temp_dir.dart';
+import 'package:anx_reader/utils/font_validation.dart';
 import 'package:anx_reader/utils/log/common.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as io;
@@ -26,6 +28,8 @@ class WirelessTransferServer {
   HttpServer? _server;
   Timer? _inactivityTimer;
   final List<Map<String, dynamic>> _uploadHistory = [];
+  final ValueNotifier<int> fontUploadRevision = ValueNotifier<int>(0);
+  final Set<String> _pendingFontNames = {};
 
   static const List<String> _supportedExtensions = [
     'epub',
@@ -36,6 +40,8 @@ class WirelessTransferServer {
     'fb2',
   ];
   static const int _maxFileSize = 500 * 1024 * 1024; // 500MB
+  static const List<String> _fontExtensions = ['ttf', 'otf'];
+  static const int _maxFontSize = 100 * 1024 * 1024; // 100MB
   static const int _maxUploadHistory = 50;
 
   bool get isRunning => _server != null;
@@ -71,7 +77,8 @@ class WirelessTransferServer {
 
     Prefs().wirelessTransferPort = _server!.port;
     AnxLog.info(
-        'WirelessTransfer: Server running at http://0.0.0.0:${_server!.port}');
+      'WirelessTransfer: Server running at http://0.0.0.0:${_server!.port}',
+    );
 
     _resetInactivityTimer();
     return true;
@@ -104,7 +111,8 @@ class WirelessTransferServer {
     });
 
     AnxLog.info(
-        'WirelessTransfer: Inactivity timer set for ${shutdownSeconds}s');
+      'WirelessTransfer: Inactivity timer set for ${shutdownSeconds}s',
+    );
   }
 
   Future<shelf.Response> _handleRequests(shelf.Request request) async {
@@ -127,6 +135,10 @@ class WirelessTransferServer {
       return _handleRawUpload(request);
     }
 
+    if (method == 'POST' && uriPath == '/upload-font') {
+      return _handleRawUpload(request, isFont: true);
+    }
+
     if (method == 'POST' && uriPath == '/upload') {
       return _handleUpload(request);
     }
@@ -143,8 +155,9 @@ class WirelessTransferServer {
 
   Future<shelf.Response> _serveUploadPage() async {
     try {
-      String content =
-          await rootBundle.loadString('assets/transfer/index.html');
+      String content = await rootBundle.loadString(
+        'assets/transfer/index.html',
+      );
       return shelf.Response.ok(
         content,
         headers: {
@@ -166,50 +179,51 @@ class WirelessTransferServer {
       'uploads': _uploadHistory,
       'supportedExtensions': _supportedExtensions,
       'maxFileSize': _maxFileSize,
+      'fontExtensions': _fontExtensions,
+      'maxFontSize': _maxFontSize,
     };
-    return shelf.Response.ok(
-      jsonEncode(status),
-      headers: _jsonHeaders,
-    );
+    return shelf.Response.ok(jsonEncode(status), headers: _jsonHeaders);
   }
 
-  Future<shelf.Response> _handleRawUpload(shelf.Request request) async {
+  Future<shelf.Response> _handleRawUpload(
+    shelf.Request request, {
+    bool isFont = false,
+  }) async {
     final rawFileName = request.headers['x-file-name'];
-    final fileName =
-        _sanitizeFileName(_decodeHeaderValue(rawFileName) ?? 'book');
+    final fileName = _sanitizeFileName(
+      _decodeHeaderValue(rawFileName) ?? 'book',
+    );
     final contentLength = request.contentLength;
 
     if (contentLength == null || contentLength <= 0) {
       return _jsonError('Missing file content', statusCode: 400);
     }
 
-    final validationError = _validateUpload(fileName, contentLength);
+    final validationError = isFont
+        ? _validateFontUpload(fileName, contentLength)
+        : _validateUpload(fileName, contentLength);
     if (validationError != null) {
       return _jsonResponse({
         'results': [
-          {
-            'filename': fileName,
-            'success': false,
-            'error': validationError,
-          }
+          {'filename': fileName, 'success': false, 'error': validationError},
         ],
       }, statusCode: 400);
     }
 
     File? tempFile;
+    Directory? uploadDir;
     IOSink? sink;
     var bytesWritten = 0;
 
     try {
       final tempDir = await getAnxTempDir();
-      tempFile = File(
-        '${tempDir.path}/${DateTime.now().millisecondsSinceEpoch}_$fileName',
-      );
+      uploadDir = await tempDir.createTemp('anx-transfer-');
+      tempFile = File('${uploadDir.path}${Platform.pathSeparator}$fileName');
       sink = tempFile.openWrite();
 
       await for (final chunk in request.read()) {
         bytesWritten += chunk.length;
-        if (bytesWritten > _maxFileSize) {
+        if (bytesWritten > (isFont ? _maxFontSize : _maxFileSize)) {
           throw const _UploadTooLargeException();
         }
         sink.add(chunk);
@@ -218,41 +232,73 @@ class WirelessTransferServer {
       await sink.close();
       sink = null;
 
-      final md5 = await MD5Service.calculateFileMd5(tempFile.path);
-      final bookName = _titleFromFileName(fileName);
-      await _saveBookToFile(tempFile, bookName, md5);
+      if (bytesWritten == 0 && isFont) {
+        throw const _InvalidFontException('Empty font file');
+      }
+      if (isFont) {
+        await _saveFontToFile(tempFile, fileName);
+        fontUploadRevision.value++;
+      } else {
+        final md5 = await MD5Service.calculateFileMd5(tempFile.path);
+        final bookName = _titleFromFileName(fileName);
+        await _saveBookToFile(tempFile, bookName, md5);
+      }
 
-      _recordUpload(fileName, true, size: bytesWritten);
+      await _deleteDirQuietly(uploadDir);
+      _recordUpload(fileName, true, size: bytesWritten, isFont: isFont);
       return _jsonResponse({
         'results': [
-          {
-            'filename': fileName,
-            'success': true,
-            'size': bytesWritten,
-          }
+          {'filename': fileName, 'success': true, 'size': bytesWritten},
         ],
       });
     } on _UploadTooLargeException {
       await sink?.close();
       await _deleteQuietly(tempFile);
-      _recordUpload(fileName, false,
-          size: bytesWritten,
-          error: 'File too large (max ${_maxFileSize ~/ (1024 * 1024)}MB)');
+      await _deleteDirQuietly(uploadDir);
+      final maxMB = (isFont ? _maxFontSize : _maxFileSize) ~/ (1024 * 1024);
+      final error = 'File too large (max ${maxMB}MB)';
+      _recordUpload(
+        fileName,
+        false,
+        size: bytesWritten,
+        error: error,
+        isFont: isFont,
+      );
       return _jsonResponse({
         'results': [
-          {
-            'filename': fileName,
-            'success': false,
-            'error': 'File too large (max ${_maxFileSize ~/ (1024 * 1024)}MB)',
-          }
+          {'filename': fileName, 'success': false, 'error': error},
         ],
       }, statusCode: 413);
+    } on _InvalidFontException catch (e) {
+      await sink?.close();
+      await _deleteQuietly(tempFile);
+      await _deleteDirQuietly(uploadDir);
+      _recordUpload(
+        fileName,
+        false,
+        size: bytesWritten,
+        error: e.message,
+        isFont: isFont,
+      );
+      return _jsonResponse({
+        'results': [
+          {'filename': fileName, 'success': false, 'error': e.message},
+        ],
+      }, statusCode: 400);
     } catch (e, stack) {
       await sink?.close();
       await _deleteQuietly(tempFile);
+      await _deleteDirQuietly(uploadDir);
       AnxLog.severe(
-          'WirelessTransfer: Raw upload failed for $fileName: $e\n$stack');
-      _recordUpload(fileName, false, size: bytesWritten, error: e.toString());
+        'WirelessTransfer: Raw upload failed for $fileName: $e\n$stack',
+      );
+      _recordUpload(
+        fileName,
+        false,
+        size: bytesWritten,
+        error: e.toString(),
+        isFont: isFont,
+      );
       return _jsonError(e.toString(), statusCode: 500);
     }
   }
@@ -318,10 +364,7 @@ class WirelessTransferServer {
           final bookName = _titleFromFileName(fileName);
           await _saveBookToFile(tempFile, bookName, md5);
 
-          results.add({
-            'filename': fileName,
-            'success': true,
-          });
+          results.add({'filename': fileName, 'success': true});
 
           _recordUpload(fileName, true, size: contentBytes.length);
         } catch (e) {
@@ -331,8 +374,12 @@ class WirelessTransferServer {
             'success': false,
             'error': e.toString(),
           });
-          _recordUpload(fileName, false,
-              size: contentBytes.length, error: e.toString());
+          _recordUpload(
+            fileName,
+            false,
+            size: contentBytes.length,
+            error: e.toString(),
+          );
         }
       }
 
@@ -389,14 +436,57 @@ class WirelessTransferServer {
     return null;
   }
 
+  String? _validateFontUpload(String fileName, int size) {
+    if (!fileName.contains('.') || fileName == 'book') {
+      return 'Missing file name or extension';
+    }
+    if (!_fontExtensions.contains(fileName.split('.').last.toLowerCase())) {
+      return 'Unsupported font type. Supported: ${_fontExtensions.join(', ')}';
+    }
+    if (size > _maxFontSize) {
+      return 'File too large (max ${_maxFontSize ~/ (1024 * 1024)}MB)';
+    }
+    return null;
+  }
+
+  Future<void> _saveFontToFile(File tempFile, String fileName) async {
+    if (!await isUsableFont(tempFile)) {
+      throw const _InvalidFontException('Invalid font file');
+    }
+
+    final fontDir = getFontDir();
+    await fontDir.create(recursive: true);
+    // Stage on the same filesystem but outside font/, which the reader scans.
+    // Reserve the name before the first await to prevent concurrent overwrites.
+    if (!_pendingFontNames.add(fileName)) {
+      throw const _InvalidFontException('Font already exists');
+    }
+    Directory? stagingDir;
+    try {
+      final target = File('${fontDir.path}${Platform.pathSeparator}$fileName');
+      if (await target.exists()) {
+        throw const _InvalidFontException('Font already exists');
+      }
+      stagingDir = await fontDir.parent.createTemp('anx-font-');
+      final staging = File('${stagingDir.path}${Platform.pathSeparator}$fileName');
+      await tempFile.copy(staging.path);
+      await staging.rename(target.path);
+    } finally {
+      await _deleteDirQuietly(stagingDir);
+      _pendingFontNames.remove(fileName);
+    }
+  }
+
   void _recordUpload(
     String fileName,
     bool success, {
     int? size,
     String? error,
+    bool isFont = false,
   }) {
     _uploadHistory.insert(0, {
       'filename': fileName,
+      'type': isFont ? 'font' : 'book',
       'time': DateTime.now().toIso8601String(),
       'success': success,
       if (size != null) 'size': size,
@@ -430,6 +520,15 @@ class WirelessTransferServer {
     return fileName.replaceAll(RegExp(r'\.[^.]+$'), '');
   }
 
+  Future<void> _deleteDirQuietly(Directory? dir) async {
+    if (dir == null) return;
+    try {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {
+      // Best-effort temp cleanup.
+    }
+  }
+
   Future<void> _deleteQuietly(File? file) async {
     if (file == null) return;
     try {
@@ -447,7 +546,9 @@ class WirelessTransferServer {
   }
 
   List<Map<String, dynamic>> _parseMultipartBytes(
-      List<int> body, String boundary) {
+    List<int> body,
+    String boundary,
+  ) {
     final files = <Map<String, dynamic>>[];
     final delimiter = utf8.encode('--$boundary');
 
@@ -503,10 +604,7 @@ class WirelessTransferServer {
 
       final contentBytes = body.sublist(headerEnd + 4, contentEnd);
 
-      files.add({
-        'filename': filename,
-        'content': contentBytes,
-      });
+      files.add({'filename': filename, 'content': contentBytes});
 
       startIdx = endIdx;
     }
@@ -582,4 +680,9 @@ class WirelessTransferServer {
 
 class _UploadTooLargeException implements Exception {
   const _UploadTooLargeException();
+}
+
+class _InvalidFontException implements Exception {
+  const _InvalidFontException(this.message);
+  final String message;
 }
