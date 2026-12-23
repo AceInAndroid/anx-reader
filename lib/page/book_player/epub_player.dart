@@ -92,6 +92,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   int chapterCurrentPage = 0;
   int chapterTotalPages = 0;
   OverlayEntry? contextMenuEntry;
+  bool Function()? dismissLookupPreview;
   AnimationController? _animationController;
   Animation<double>? _animation;
   bool showHistory = false;
@@ -717,7 +718,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   void onClick(Map<String, dynamic> location) {
     readingPageKey.currentState?.resetAwakeTimer();
     if (contextMenuEntry != null) {
-      removeOverlay();
+      if (dismissLookupPreview?.call() != true) removeOverlay();
       return;
     }
     final x = location['x'];
@@ -886,6 +887,17 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
           double top = (location['pos']['top'] as num).toDouble();
           double right = (location['pos']['right'] as num).toDouble();
           double bottom = (location['pos']['bottom'] as num).toDouble();
+          final column = location['columnBounds'];
+          final columnRect = column is Map &&
+                  ['left', 'top', 'right', 'bottom']
+                      .every((key) => column[key] is num)
+              ? Rect.fromLTRB(
+                  (column['left'] as num).toDouble(),
+                  (column['top'] as num).toDouble(),
+                  (column['right'] as num).toDouble(),
+                  (column['bottom'] as num).toDouble(),
+                )
+              : null;
           showContextMenu(
             context,
             left,
@@ -898,6 +910,8 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
             footnote,
             writingMode.isVertical ? Axis.vertical : Axis.horizontal,
             contextText: _lastSelectionContextText,
+            columnBounds: columnRect,
+            columnUnknown: location['columnUnknown'] == true,
           );
         });
     controller.addJavaScriptHandler(
@@ -1379,6 +1393,7 @@ class EpubPlayerState extends ConsumerState<EpubPlayer>
   }
 
   void removeOverlay() {
+    dismissLookupPreview = null;
     _selectionClearLocked = false;
     _selectionClearPending = false;
     if (contextMenuEntry == null || contextMenuEntry?.mounted == false) return;

@@ -20,7 +20,9 @@ class TranslationMenu extends StatefulWidget {
     required this.axis,
     this.contextText,
     this.position,
+    this.compact = false,
   });
+  final bool compact;
   final String content;
   final BoxDecoration decoration;
   final Axis axis;
@@ -312,79 +314,82 @@ class _TranslationMenuState extends State<TranslationMenu> {
   Widget build(BuildContext context) {
     // print('Building TranslationMenu');
     final isVocabularyEnabled = _isVocabularyEnabled;
-    return Expanded(
-      child: AnimatedSize(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-        child: Container(
-          height: widget.axis == Axis.vertical ? double.infinity : 150,
-          width: widget.axis == Axis.vertical ? 100 : double.infinity,
-          decoration: widget.decoration,
-          padding: const EdgeInsets.all(8),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.content,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+    final content = AnimatedSize(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+      child: Container(
+        height: widget.compact
+            ? null
+            : (widget.axis == Axis.vertical ? double.infinity : 150),
+        width: widget.compact
+            ? double.infinity
+            : (widget.axis == Axis.vertical ? 100 : double.infinity),
+        decoration: widget.decoration,
+        padding: const EdgeInsets.all(8),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                widget.content,
+                style: const TextStyle(
+                  fontSize: 16,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                _pronunciationLine(context),
-                const SizedBox(height: 8),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Show translation widget if initialized, otherwise show loading placeholder
-                    _translationWidget ??
-                        const SizedBox(
-                          height: 20,
-                          child: Center(child: Text('...')),
-                        ),
-                    const Divider(),
-                    AxisFlex(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      axis: widget.axis,
-                      children: [
-                        _langPicker(true),
-                        Transform.rotate(
-                            angle: widget.axis == Axis.horizontal ? 0 : 1.57,
-                            child: Icon(Icons.arrow_forward_ios, size: 16)),
-                        _langPicker(false),
-                        if (widget.axis == Axis.horizontal) const Spacer(),
-                      ],
-                    ),
-                    if (isVocabularyEnabled) ...[
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: _isAdding ? null : _addToVocabulary,
-                          icon: Icon(_isAdded
-                              ? Icons.check_circle_outline
-                              : Icons.library_add_outlined),
-                          label: Text(
-                            _buttonLabel(context),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                          ),
+              ),
+              _pronunciationLine(context),
+              const SizedBox(height: 8),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Show translation widget if initialized, otherwise show loading placeholder
+                  _translationWidget ??
+                      const SizedBox(
+                        height: 20,
+                        child: Center(child: Text('...')),
+                      ),
+                  const Divider(),
+                  AxisFlex(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    axis: widget.axis,
+                    children: [
+                      _langPicker(true),
+                      Transform.rotate(
+                          angle: widget.axis == Axis.horizontal ? 0 : 1.57,
+                          child: Icon(Icons.arrow_forward_ios, size: 16)),
+                      _langPicker(false),
+                      if (widget.axis == Axis.horizontal) const Spacer(),
+                    ],
+                  ),
+                  if (isVocabularyEnabled) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: _isAdding ? null : _addToVocabulary,
+                        icon: Icon(_isAdded
+                            ? Icons.check_circle_outline
+                            : Icons.library_add_outlined),
+                        label: Text(
+                          _buttonLabel(context),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
                         ),
                       ),
-                    ],
+                    ),
                   ],
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
     );
+    return widget.compact ? content : Expanded(child: content);
   }
 }
 

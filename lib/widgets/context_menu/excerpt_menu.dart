@@ -9,6 +9,7 @@ import 'package:anx_reader/service/tts/tts_handler.dart';
 import 'package:anx_reader/utils/env_var.dart';
 import 'package:anx_reader/utils/toast/common.dart';
 import 'package:anx_reader/widgets/book_share/excerpt_share_service.dart';
+import 'package:anx_reader/service/dictionary/english_dictionary.dart';
 import 'package:anx_reader/widgets/common/axis_flex.dart';
 import 'package:anx_reader/widgets/icon_and_text.dart';
 import 'package:flutter/material.dart';
@@ -25,6 +26,7 @@ class ExcerptMenu extends StatefulWidget {
   final bool footnote;
   final BoxDecoration decoration;
   final Function() toggleTranslationMenu;
+  final VoidCallback onLookup;
   final void Function({bool? show}) toggleReaderNoteMenu;
   final Future<void> Function(int noteId) openReaderNoteMenu;
   final void Function(int noteId) onNoteCreated;
@@ -41,6 +43,7 @@ class ExcerptMenu extends StatefulWidget {
     required this.footnote,
     required this.decoration,
     required this.toggleTranslationMenu,
+    required this.onLookup,
     required this.toggleReaderNoteMenu,
     required this.openReaderNoteMenu,
     required this.onNoteCreated,
@@ -291,6 +294,15 @@ class ExcerptMenuState extends State<ExcerptMenu> {
             icon: const Icon(EvaIcons.globe),
             text: L10n.of(context).contextMenuSearch,
           ),
+          if (EnglishDictionaryService.isEnglishWord(widget.annoContent.trim()))
+            IconAndText(
+              compact: true,
+              onTap: widget.onLookup,
+              icon: const Icon(Icons.menu_book_outlined),
+              text: L10n.of(context).localeName.startsWith('zh')
+                  ? '查词'
+                  : 'Dictionary',
+            ),
           // toggle translation menu (word/text translation overlay)
           IconAndText(
             compact: true,

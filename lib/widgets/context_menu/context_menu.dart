@@ -2,11 +2,11 @@ import 'dart:math' as math;
 
 import 'package:anx_reader/config/shared_preference_provider.dart';
 import 'package:anx_reader/page/reading_page.dart';
-import 'package:anx_reader/utils/platform_utils.dart';
 import 'package:anx_reader/widgets/common/axis_flex.dart';
 import 'package:anx_reader/widgets/context_menu/excerpt_menu.dart';
 import 'package:anx_reader/widgets/context_menu/reader_note_menu.dart';
-import 'package:anx_reader/widgets/context_menu/translation_menu.dart';
+import 'package:anx_reader/widgets/context_menu/lookup_preview.dart';
+import 'package:anx_reader/widgets/context_menu/lookup_placement.dart';
 import 'package:flutter/material.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 
@@ -24,15 +24,19 @@ Future<void> showContextMenu(
     int? annoId,
     bool footnote,
     Axis axis,
-    {String? contextText}) async {
+    {String? contextText,
+    Rect? columnBounds,
+    bool columnUnknown = false}) async {
   final playerKey = epubPlayerKey.currentState;
   if (playerKey == null) return;
   final mediaQuery = MediaQuery.of(context);
   final overlay = Overlay.of(context);
+  final readingRoute = ModalRoute.of(context);
   final secondaryContainerColor =
       Theme.of(context).colorScheme.secondaryContainer;
   bool isNewNote = false;
 
+  final previousEntry = playerKey.contextMenuEntry;
   if (Prefs().autoMarkSelection && annoId == null) {
     // Auto-highlight logic
     final String type = Prefs().annotationType;
@@ -50,6 +54,7 @@ Future<void> showContextMenu(
     );
 
     final id = await bookNoteDao.save(bookNote);
+    if (previousEntry != playerKey.contextMenuEntry || !context.mounted) return;
     bookNote.setId(id);
     playerKey.addAnnotation(bookNote);
     annoId = id;
@@ -143,9 +148,19 @@ Future<void> showContextMenu(
 
   playerKey.contextMenuEntry = OverlayEntry(builder: (context) {
     return _ContextMenuOverlay(
+      readingRoute: readingRoute,
       axis: axis,
       selectionRect: selectionRect,
       viewportRect: viewportRect,
+      columnUnknown: columnUnknown,
+      columnBounds: columnBounds == null
+          ? null
+          : Rect.fromLTRB(
+              localToGlobal.dx + columnBounds.left * screenWidth,
+              localToGlobal.dy + columnBounds.top * screenHeight,
+              localToGlobal.dx + columnBounds.right * screenWidth,
+              localToGlobal.dy + columnBounds.bottom * screenHeight,
+            ),
       annoContent: annoContent,
       annoCfi: annoCfi,
       annoId: annoId,
@@ -155,9 +170,7 @@ Future<void> showContextMenu(
       onClose: onClose,
       menuConstraints: menuConstraints,
       initialPlacement: initialPlacement,
-      showTranslationDefault: !isNewNote &&
-          Prefs().autoTranslateSelection &&
-          !AnxPlatform.isAndroid,
+      showTranslationDefault: !isNewNote && Prefs().autoTranslateSelection,
       horizontalMargin: horizontalMargin,
       verticalMargin: verticalMargin,
       gap: gap,
@@ -247,9 +260,12 @@ _MenuPlacement _resolveMenuPlacement({
 
 class _ContextMenuOverlay extends StatefulWidget {
   const _ContextMenuOverlay({
+    required this.readingRoute,
     required this.axis,
     required this.selectionRect,
     required this.viewportRect,
+    this.columnBounds,
+    required this.columnUnknown,
     required this.annoContent,
     required this.annoCfi,
     required this.annoId,
@@ -266,9 +282,12 @@ class _ContextMenuOverlay extends StatefulWidget {
     required this.initialBottomInset,
   });
 
+  final ModalRoute<dynamic>? readingRoute;
   final Axis axis;
   final Rect selectionRect;
   final Rect viewportRect;
+  final Rect? columnBounds;
+  final bool columnUnknown;
   final String annoContent;
   final String annoCfi;
   final int? annoId;
@@ -296,12 +315,17 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
 
   late Offset _position;
   late bool _reverse;
-  late bool _showTranslationMenu;
+  LookupMode? _lookupMode;
+  bool _expandedLookup = false;
   bool _showReaderNoteMenu = false;
   bool _waitingForFirstMeasurement = true;
   late BoxConstraints _menuConstraints;
   late double _bottomInset;
   int? _noteId;
+  LocalHistoryEntry? _lookupHistory;
+  LocalHistoryEntry? _menuHistory;
+  bool _removingLookupHistory = false;
+  bool _removingMenuHistory = false;
 
   @override
   void initState() {
@@ -309,8 +333,14 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
     WidgetsBinding.instance.addObserver(this);
     _position = widget.initialPlacement.offset;
     _reverse = widget.initialPlacement.shouldReverse;
-    _showTranslationMenu = widget.showTranslationDefault;
+    _lookupMode = widget.showTranslationDefault ? LookupMode.translation : null;
     _noteId = widget.annoId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _addMenuHistory();
+      if (_lookupMode != null) _addLookupHistory();
+      epubPlayerKey.currentState?.dismissLookupPreview = _dismissLookup;
+    });
     _bottomInset = widget.initialBottomInset;
     _menuConstraints = _buildConstraints(widget.initialBottomInset);
     _scheduleRecalculate();
@@ -319,7 +349,13 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    epubPlayerKey.currentState?.setSelectionClearLocked(false);
+    _removeLookupHistory();
+    _removeMenuHistory();
+    final player = epubPlayerKey.currentState;
+    if (player?.dismissLookupPreview == _dismissLookup) {
+      player?.dismissLookupPreview = null;
+    }
+    player?.setSelectionClearLocked(false);
     super.dispose();
   }
 
@@ -368,6 +404,39 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
     _scheduleRecalculate();
   }
 
+  Rect get _currentViewport {
+    final box = epubPlayerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return widget.viewportRect;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  Rect get _currentSelection {
+    final old = widget.viewportRect;
+    final now = _currentViewport;
+    if (old.width <= 0 || old.height <= 0) return widget.selectionRect;
+    return Rect.fromLTRB(
+      now.left + (widget.selectionRect.left - old.left) * now.width / old.width,
+      now.top + (widget.selectionRect.top - old.top) * now.height / old.height,
+      now.left +
+          (widget.selectionRect.right - old.left) * now.width / old.width,
+      now.top +
+          (widget.selectionRect.bottom - old.top) * now.height / old.height,
+    );
+  }
+
+  Rect? get _currentColumn {
+    final old = widget.viewportRect;
+    final now = _currentViewport;
+    final column = widget.columnBounds;
+    if (column == null || old.width <= 0 || old.height <= 0) return null;
+    return Rect.fromLTRB(
+      now.left + (column.left - old.left) * now.width / old.width,
+      now.top + (column.top - old.top) * now.height / old.height,
+      now.left + (column.right - old.left) * now.width / old.width,
+      now.top + (column.bottom - old.top) * now.height / old.height,
+    );
+  }
+
   void _updatePlacement() {
     final renderBox = _menuKey.currentContext?.findRenderObject() as RenderBox?;
     final double currentBottomInset = MediaQuery.of(context).viewInsets.bottom;
@@ -390,8 +459,8 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
     final size = renderBox.size;
     final placement = _resolveMenuPlacement(
       axis: widget.axis,
-      selectionRect: widget.selectionRect,
-      viewportRect: widget.viewportRect,
+      selectionRect: _currentSelection,
+      viewportRect: _currentViewport,
       menuSize: size,
       horizontalMargin: widget.horizontalMargin,
       verticalMargin: widget.verticalMargin,
@@ -426,9 +495,82 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
     }
   }
 
-  void _toggleTranslationMenu() {
+  void _addMenuHistory() {
+    if (_menuHistory != null || widget.readingRoute == null) return;
+    final entry = LocalHistoryEntry(
+      impliesAppBarDismissal: false,
+      onRemove: () {
+        _menuHistory = null;
+        if (!_removingMenuHistory && mounted) widget.onClose();
+      },
+    );
+    widget.readingRoute!.addLocalHistoryEntry(entry);
+    _menuHistory = entry;
+  }
+
+  void _removeMenuHistory() {
+    final entry = _menuHistory;
+    if (entry == null) return;
+    _menuHistory = null;
+    _removingMenuHistory = true;
+    entry.remove();
+    _removingMenuHistory = false;
+  }
+
+  void _addLookupHistory() {
+    if (_lookupHistory != null) return;
+    final route = widget.readingRoute;
+    if (route == null) return;
+    final entry = LocalHistoryEntry(
+      impliesAppBarDismissal: false,
+      onRemove: () {
+        _lookupHistory = null;
+        if (!_removingLookupHistory && mounted) {
+          setState(() {
+            _lookupMode = null;
+            _expandedLookup = false;
+          });
+        }
+      },
+    );
+    route.addLocalHistoryEntry(entry);
+    _lookupHistory = entry;
+  }
+
+  void _removeLookupHistory() {
+    final entry = _lookupHistory;
+    if (entry == null) return;
+    _lookupHistory = null;
+    _removingLookupHistory = true;
+    entry.remove();
+    _removingLookupHistory = false;
+  }
+
+  bool _dismissLookup() {
+    if (_lookupMode == null) return false;
+    _closeLookup();
+    return true;
+  }
+
+  void _closeLookup() {
+    _removeLookupHistory();
     setState(() {
-      _showTranslationMenu = !_showTranslationMenu;
+      _lookupMode = null;
+      _expandedLookup = false;
+    });
+  }
+
+  void _toggleTranslationMenu() => _setLookup(LookupMode.translation);
+
+  void _setLookup(LookupMode mode) {
+    if (_lookupMode == mode) {
+      _closeLookup();
+      return;
+    }
+    _addLookupHistory();
+    setState(() {
+      _lookupMode = mode;
+      _expandedLookup = false;
     });
     _scheduleRecalculate();
   }
@@ -483,94 +625,118 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
 
   @override
   Widget build(BuildContext context) {
-    return Positioned(
-      left: _position.dx,
-      top: _position.dy,
-      child: PointerInterceptor(
-        child: Stack(
-          children: [
-            GestureDetector(
-              onTap: widget.onClose,
-              child: IgnorePointer(
-                ignoring: _waitingForFirstMeasurement,
-                child: Opacity(
-                  opacity: _waitingForFirstMeasurement ? 0 : 1,
-                  child: Container(
-                    key: _menuKey,
-                    color: Colors.transparent,
-                    constraints: _menuConstraints,
-                    child: AxisFlex(
-                      axis: flipAxis(widget.axis),
-                      reverse: _reverse,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AxisFlex(
-                          axis: flipAxis(widget.axis),
-                          reverse: _reverse,
-                          children: [
+    final safe = Offset.zero & MediaQuery.sizeOf(context);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final cardSize =
+        Size(_expandedLookup ? 420 : 340, _expandedLookup ? 420 : 280);
+    final cardPlacement = resolveLookupPlacement(
+      selectionRect: _currentSelection,
+      readerRect: _currentViewport,
+      safeRect: Rect.fromLTRB(
+          safe.left, safe.top, safe.right, safe.bottom - keyboard),
+      cardSize: cardSize,
+      writingAxis: widget.axis,
+      selectionColumnRect: _currentColumn,
+      columnUnknown: widget.columnUnknown,
+      toolbarRect: _waitingForFirstMeasurement
+          ? null
+          : _position &
+              ((_menuKey.currentContext?.findRenderObject() as RenderBox?)
+                      ?.size ??
+                  Size.zero),
+    );
+    return Stack(children: [
+      if (_lookupMode != null && cardPlacement.rect.height >= 72)
+        Positioned.fromRect(
+          rect: cardPlacement.rect,
+          child: PointerInterceptor(
+              child: LookupPreview(
+            key: ValueKey('${widget.annoCfi}:${_lookupMode!.name}'),
+            content: widget.annoContent,
+            contextText: widget.contextText,
+            position: widget.annoCfi,
+            mode: _lookupMode!,
+            onModeChanged: (mode) => setState(() => _lookupMode = mode),
+            onExpand: () => setState(() => _expandedLookup = !_expandedLookup),
+          )),
+        ),
+      Positioned(
+        left: _position.dx,
+        top: _position.dy,
+        child: PointerInterceptor(
+          child: Stack(
+            children: [
+              GestureDetector(
+                onTap: widget.onClose,
+                child: IgnorePointer(
+                  ignoring: _waitingForFirstMeasurement,
+                  child: Opacity(
+                    opacity: _waitingForFirstMeasurement ? 0 : 1,
+                    child: Container(
+                      key: _menuKey,
+                      color: Colors.transparent,
+                      constraints: _menuConstraints,
+                      child: AxisFlex(
+                        axis: flipAxis(widget.axis),
+                        reverse: _reverse,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AxisFlex(
+                            axis: flipAxis(widget.axis),
+                            reverse: _reverse,
+                            children: [
+                              AxisFlex(
+                                axis: widget.axis,
+                                children: [
+                                  ExcerptMenu(
+                                    annoCfi: widget.annoCfi,
+                                    annoContent: widget.annoContent,
+                                    id: widget.annoId,
+                                    onClose: widget.onClose,
+                                    footnote: widget.footnote,
+                                    decoration: widget.decoration,
+                                    toggleTranslationMenu:
+                                        _toggleTranslationMenu,
+                                    onLookup: () =>
+                                        _setLookup(LookupMode.dictionary),
+                                    toggleReaderNoteMenu: _toggleReaderNoteMenu,
+                                    openReaderNoteMenu: _openReaderNoteMenu,
+                                    onNoteCreated: _handleNoteCreated,
+                                    axis: widget.axis,
+                                    reverse: _reverse,
+                                    contextText: widget.contextText,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          if (_showReaderNoteMenu) ...[
+                            const SizedBox.square(dimension: 10),
                             AxisFlex(
                               axis: widget.axis,
                               children: [
-                                ExcerptMenu(
-                                  annoCfi: widget.annoCfi,
-                                  annoContent: widget.annoContent,
-                                  id: widget.annoId,
-                                  onClose: widget.onClose,
-                                  footnote: widget.footnote,
+                                ReaderNoteMenu(
+                                  key: _readerNoteMenuKey,
+                                  noteId: _noteId,
                                   decoration: widget.decoration,
-                                  toggleTranslationMenu: _toggleTranslationMenu,
-                                  toggleReaderNoteMenu: _toggleReaderNoteMenu,
-                                  openReaderNoteMenu: _openReaderNoteMenu,
-                                  onNoteCreated: _handleNoteCreated,
                                   axis: widget.axis,
-                                  reverse: _reverse,
-                                  contextText: widget.contextText,
+                                  onVisibilityChange:
+                                      _handleReaderNoteVisibilityChange,
+                                  onSizeChanged: _handleReaderNoteSizeChanged,
                                 ),
                               ],
                             ),
                           ],
-                        ),
-                        if (_showReaderNoteMenu) ...[
-                          const SizedBox.square(dimension: 10),
-                          AxisFlex(
-                            axis: widget.axis,
-                            children: [
-                              ReaderNoteMenu(
-                                key: _readerNoteMenuKey,
-                                noteId: _noteId,
-                                decoration: widget.decoration,
-                                axis: widget.axis,
-                                onVisibilityChange:
-                                    _handleReaderNoteVisibilityChange,
-                                onSizeChanged: _handleReaderNoteSizeChanged,
-                              ),
-                            ],
-                          ),
                         ],
-                        if (_showTranslationMenu) ...[
-                          const SizedBox.square(dimension: 10),
-                          AxisFlex(
-                            axis: widget.axis,
-                            children: [
-                              TranslationMenu(
-                                content: widget.annoContent,
-                                decoration: widget.decoration,
-                                axis: widget.axis,
-                                contextText: widget.contextText,
-                                position: widget.annoCfi,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    );
+    ]);
   }
 }
