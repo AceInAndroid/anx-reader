@@ -30,6 +30,7 @@ class TranslationMenu extends StatefulWidget {
     this.position,
     this.offline = false,
     this.embedded = false,
+    this.compact = false,
     this.translateImmediately = false,
     this.onExplainWithAi,
     this.onSearchInBook,
@@ -50,6 +51,7 @@ class TranslationMenu extends StatefulWidget {
   final String? position;
   final bool offline;
   final bool embedded;
+  final bool compact;
 
   /// Only set by the explicit passage translation action, never by selection.
   final bool translateImmediately;
@@ -233,6 +235,7 @@ class _TranslationMenuState extends State<TranslationMenu> {
   }) {
     final isEInk = Prefs().isEInkMode;
     final theme = Theme.of(context);
+    if (widget.compact) return child;
     return Container(
       padding: padding,
       decoration: BoxDecoration(
@@ -264,9 +267,7 @@ class _TranslationMenuState extends State<TranslationMenu> {
       child: Text(
         text,
         style: theme.textTheme.labelSmall?.copyWith(
-          color: isEInk
-              ? Colors.black
-              : theme.colorScheme.onSecondaryContainer,
+          color: isEInk ? Colors.black : theme.colorScheme.onSecondaryContainer,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -324,9 +325,8 @@ class _TranslationMenuState extends State<TranslationMenu> {
           const SizedBox(height: 10),
           OutlinedButton.icon(
             style: buttonStyle,
-            onPressed: () => _requestLookup(widget.offline
-                ? NetworkPolicy.offlineOnly
-                : _lastLookupPolicy),
+            onPressed: () => _requestLookup(
+                widget.offline ? NetworkPolicy.offlineOnly : _lastLookupPolicy),
             icon: const Icon(Icons.refresh, size: 18),
             label: Text(l10n.commonRetry),
           ),
@@ -341,9 +341,8 @@ class _TranslationMenuState extends State<TranslationMenu> {
             Text(
               l10n.selectionLookupEmpty,
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: isEInk
-                    ? Colors.black
-                    : theme.colorScheme.onSurfaceVariant,
+                color:
+                    isEInk ? Colors.black : theme.colorScheme.onSurfaceVariant,
               ),
             ),
             if (!widget.offline) ...[
@@ -502,24 +501,29 @@ class _TranslationMenuState extends State<TranslationMenu> {
 
     final body = Container(
       decoration: widget.decoration,
-      padding: EdgeInsets.all(widget.embedded ? 14 : 8),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Card 1: Headword / excerpt + phonetic + quick pronounce & vocab
+      padding: EdgeInsets.all(widget.compact
+          ? 0
+          : widget.embedded
+              ? 14
+              : 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // The parent lookup frame already provides the excerpt title.
+          if (!widget.compact || _candidate.isDictionaryLookup)
             _card(
               context: context,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _text,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      height: 1.35,
+                  if (!widget.compact)
+                    Text(
+                      _text,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
+                      ),
                     ),
-                  ),
                   if (pronunciation.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
@@ -543,7 +547,8 @@ class _TranslationMenuState extends State<TranslationMenu> {
                           OutlinedButton.icon(
                             style: buttonStyle,
                             onPressed: _pronouncing ? null : _playPronunciation,
-                            icon: const Icon(Icons.volume_up_outlined, size: 18),
+                            icon:
+                                const Icon(Icons.volume_up_outlined, size: 18),
                             label: Text(
                               _pronouncing ? '…' : l10n.selectionPronounce,
                             ),
@@ -555,7 +560,9 @@ class _TranslationMenuState extends State<TranslationMenu> {
                                 ? null
                                 : _addToVocabulary,
                             icon: Icon(
-                              _added ? Icons.check : Icons.bookmark_add_outlined,
+                              _added
+                                  ? Icons.check
+                                  : Icons.bookmark_add_outlined,
                               size: 18,
                             ),
                             label: Text(_adding
@@ -570,113 +577,111 @@ class _TranslationMenuState extends State<TranslationMenu> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+          const SizedBox(height: 12),
 
-            if (widget.offline) ...[
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  l10n.selectionOfflineUnavailable,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: isEInk
-                        ? Colors.black
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
+          if (widget.offline) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                l10n.selectionOfflineUnavailable,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: isEInk
+                      ? Colors.black
+                      : theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-            ],
+            ),
+          ],
 
-            // Card 2: Structured dictionary definition
-            _buildDefinitionSection(context, buttonStyle),
+          // Card 2: Structured dictionary definition
+          _buildDefinitionSection(context, buttonStyle),
 
-            // Card 3: Contextual translation
+          // Card 3: Contextual translation
+          _card(
+            context: context,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: _languagePicker(true)),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: Icon(Icons.arrow_forward, size: 18),
+                    ),
+                    Expanded(child: _languagePicker(false)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  style: buttonStyle,
+                  onPressed:
+                      widget.offline ? null : () => setState(_startTranslation),
+                  icon: const Icon(Icons.translate, size: 18),
+                  label: Text(l10n.selectionTranslateNow),
+                ),
+                if (_translation != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: isEInk ? Colors.white : theme.colorScheme.surface,
+                      borderRadius: BorderRadius.circular(isEInk ? 0 : 8),
+                      border: Border.all(
+                        color: isEInk
+                            ? Colors.black
+                            : theme.colorScheme.outlineVariant
+                                .withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: _translation!,
+                  ),
+                ],
+              ],
+            ),
+          ),
+
+          // Card 4: Ask AI + Search in book
+          if (_onExplainWithAi != null || _onSearchInBook != null) ...[
+            const SizedBox(height: 12),
             _card(
               context: context,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(child: _languagePicker(true)),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 6),
-                        child: Icon(Icons.arrow_forward, size: 18),
-                      ),
-                      Expanded(child: _languagePicker(false)),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    style: buttonStyle,
-                    onPressed: widget.offline
-                        ? null
-                        : () => setState(_startTranslation),
-                    icon: const Icon(Icons.translate, size: 18),
-                    label: Text(l10n.selectionTranslateNow),
-                  ),
-                  if (_translation != null) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: isEInk
-                            ? Colors.white
-                            : theme.colorScheme.surface,
-                        borderRadius: BorderRadius.circular(isEInk ? 0 : 8),
-                        border: Border.all(
-                          color: isEInk
-                              ? Colors.black
-                              : theme.colorScheme.outlineVariant
-                                  .withValues(alpha: 0.5),
-                        ),
-                      ),
-                      child: _translation!,
+                  if (_onExplainWithAi != null)
+                    OutlinedButton.icon(
+                      style: buttonStyle,
+                      onPressed: _onExplainWithAi,
+                      icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                      label: Text(widget.aiGenerating
+                          ? l10n.selectionStopAndExplain
+                          : l10n.dictionaryAiContext),
                     ),
-                  ],
+                  if (_onExplainWithAi != null && _onSearchInBook != null)
+                    const SizedBox(height: 8),
+                  if (_onSearchInBook != null)
+                    OutlinedButton.icon(
+                      style: buttonStyle,
+                      onPressed: _onSearchInBook,
+                      icon: const Icon(Icons.search, size: 18),
+                      label: Text(l10n.selectionSearchInBook),
+                    ),
                 ],
               ),
             ),
-
-            // Card 4: Ask AI + Search in book
-            if (_onExplainWithAi != null || _onSearchInBook != null) ...[
-              const SizedBox(height: 12),
-              _card(
-                context: context,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_onExplainWithAi != null)
-                      OutlinedButton.icon(
-                        style: buttonStyle,
-                        onPressed: _onExplainWithAi,
-                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                        label: Text(widget.aiGenerating
-                            ? l10n.selectionStopAndExplain
-                            : l10n.dictionaryAiContext),
-                      ),
-                    if (_onExplainWithAi != null && _onSearchInBook != null)
-                      const SizedBox(height: 8),
-                    if (_onSearchInBook != null)
-                      OutlinedButton.icon(
-                        style: buttonStyle,
-                        onPressed: _onSearchInBook,
-                        icon: const Icon(Icons.search, size: 18),
-                        label: Text(l10n.selectionSearchInBook),
-                      ),
-                  ],
-                ),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
-    if (widget.embedded) return body;
+    if (widget.compact) return body;
+    final scrollableBody = SingleChildScrollView(child: body);
+    if (widget.embedded) return scrollableBody;
     return Expanded(
       child: SizedBox(
         height: widget.axis == Axis.vertical ? null : 300,
         width: widget.axis == Axis.vertical ? 220 : null,
-        child: body,
+        child: scrollableBody,
       ),
     );
   }

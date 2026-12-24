@@ -1778,6 +1778,11 @@ class ReadingPageState extends ConsumerState<ReadingPage>
   }
 
   void _dismissTopReadingHelp() {
+    // PopScope handles reader selection before the route's local history.
+    // Dismiss the lookup layer first, keeping the toolbar and native range.
+    if (epubPlayerKey.currentState?.dismissLookupPreview?.call() == true) {
+      return;
+    }
     if (MediaQuery.viewInsetsOf(context).bottom > 0) {
       FocusManager.instance.primaryFocus?.unfocus();
     } else if (aiWorkspaceController.visible &&

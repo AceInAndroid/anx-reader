@@ -66,6 +66,32 @@ void main() {
         onExplainWithAi: onExplainWithAi,
       );
 
+  testWidgets('compact embed omits duplicate title and nested scrolling',
+      (tester) async {
+    await tester.pumpWidget(host(SingleChildScrollView(
+        child: TranslationMenu(
+      content: 'reading',
+      candidate: candidate('reading'),
+      decoration: const BoxDecoration(),
+      axis: Axis.horizontal,
+      embedded: true,
+      compact: true,
+      lookup: (
+              {required candidate,
+              required networkPolicy,
+              contextText}) async =>
+          ReadingLookupResult(
+              query: candidate.text,
+              source: ReadingLookupSource.englishDictionary,
+              definition: 'Compact definition.'),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('reading'), findsNothing);
+    expect(find.text('Compact definition.'), findsOneWidget);
+    expect(find.byType(SingleChildScrollView), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('opening a lookup reads local data without translation or audio',
       (tester) async {
     final policies = <NetworkPolicy>[];

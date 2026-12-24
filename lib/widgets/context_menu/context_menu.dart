@@ -11,7 +11,7 @@ import 'package:anx_reader/service/dictionary/reading_lookup_candidate_resolver.
 import 'package:anx_reader/utils/env_var.dart';
 import 'package:anx_reader/utils/platform_utils.dart';
 import 'package:anx_reader/widgets/context_menu/excerpt_menu.dart';
-import 'package:anx_reader/widgets/context_menu/lookup_placement.dart';
+import 'package:anx_reader/widgets/context_menu/lookup_result_overlay.dart';
 import 'package:anx_reader/widgets/context_menu/lookup_preview.dart';
 import 'package:anx_reader/widgets/context_menu/selection_action_policy.dart';
 import 'package:flutter/material.dart';
@@ -35,7 +35,7 @@ class SelectionBubblePlacement {
 /// 1) Below the last line of selection;
 /// 2) Flip above the first line if below overflows;
 /// 3) Fallback vertically centered in usable area.
-/// In E-INK mode, falls back to a fixed high-contrast edge bar.
+/// E-ink uses the same selection-relative placement with high contrast styling.
 SelectionBubblePlacement computeSelectionBubblePlacement({
   required Rect? anchorRect,
   required Offset viewportOrigin,
@@ -56,10 +56,10 @@ SelectionBubblePlacement computeSelectionBubblePlacement({
   final horizontalMargin = eInkMode ? 8.0 : 12.0;
   final width = math.min(
     maxBubbleWidth,
-    math.max(240.0, viewportSize.width - horizontalMargin * 2),
+    math.max(0.0, viewportSize.width - horizontalMargin * 2),
   );
 
-  if (eInkMode || anchorRect == null || anchorRect.isEmpty) {
+  if (anchorRect == null || anchorRect.isEmpty) {
     final left = viewportOrigin.dx + (viewportSize.width - width) / 2;
     if (dockAtTop) {
       return SelectionBubblePlacement(
@@ -102,7 +102,7 @@ SelectionBubblePlacement computeSelectionBubblePlacement({
   );
   final left = (anchorCenterX - width / 2).clamp(minLeft, maxLeft).toDouble();
 
-  const verticalGap = 22.0;
+  const verticalGap = 10.0;
   final belowTop = anchorBottomPx + verticalGap;
   final aboveTop = anchorTopPx - estimatedHeight - verticalGap;
 
@@ -272,41 +272,50 @@ Future<void> showContextMenu(
                   ),
                 ),
                 child: SingleChildScrollView(
-                  child: ExcerptMenu(
-                    controller: controller,
-                    actions: policy.primaryActions,
-                    dictionary: policy.isDictionaryLookup,
-                    generating: page.selectionAiGenerating,
-                    hasAnnotation: hasAnnotation,
-                    showStyleBar: showStyleBar,
-                    activeStyleType: activeStyleType,
-                    activeStyleColor: activeStyleColor.isEmpty
-                        ? defaultColorForAnnotationType(activeStyleType)
-                        : activeStyleColor,
-                    existingIdeaPreview: existingIdea,
-                    onAction: (action) =>
-                        action == SelectionMenuAction.lookupOrTranslate
-                            ? _SelectionMenuOverlay.of(context)?.showLookup(
-                                candidate.isDictionaryLookup
+                  child: SizeChangedLayoutNotifier(
+                      child: SizedBox(
+                          key: _SelectionMenuOverlay.of(context)
+                              ?.toolbarMeasureKey,
+                          child: ExcerptMenu(
+                            controller: controller,
+                            actions: policy.primaryActions,
+                            dictionary: policy.isDictionaryLookup,
+                            generating: page.selectionAiGenerating,
+                            hasAnnotation: hasAnnotation,
+                            showStyleBar: showStyleBar,
+                            activeStyleType: activeStyleType,
+                            activeStyleColor: activeStyleColor.isEmpty
+                                ? defaultColorForAnnotationType(activeStyleType)
+                                : activeStyleColor,
+                            existingIdeaPreview: existingIdea,
+                            onAction: (action) {
+                              final overlay = _SelectionMenuOverlay.of(context);
+                              if (action ==
+                                  SelectionMenuAction.lookupOrTranslate) {
+                                overlay?.showLookup(candidate.isDictionaryLookup
                                     ? LookupMode.dictionary
-                                    : LookupMode.translation)
-                            : page.handleSelectionAction(action),
-                    onStyleChanged: (type, color) =>
-                        page.updateSelectionAnnotationStyle(
-                      type: type,
-                      color: color,
-                    ),
-                    onOpenIdea: () =>
-                        page.openSelectionPanel(SelectionPanelPage.note),
-                    onMore: () =>
-                        page.openSelectionPanel(SelectionPanelPage.more),
-                    onClose: page.finishSelection,
-                    onRange: player.changeSelectionRange,
-                    onAdjust: player.adjustSelectionBoundary,
-                    onExtend: player.extendSelectionPage,
-                    onUndoExtension: player.undoSelectionExtension,
-                    onShowEnd: player.showSelectionEnd,
-                  ),
+                                    : LookupMode.translation);
+                              } else {
+                                overlay?.hideToolbar();
+                                page.handleSelectionAction(action);
+                              }
+                            },
+                            onStyleChanged: (type, color) =>
+                                page.updateSelectionAnnotationStyle(
+                              type: type,
+                              color: color,
+                            ),
+                            onOpenIdea: () => page
+                                .openSelectionPanel(SelectionPanelPage.note),
+                            onMore: () => page
+                                .openSelectionPanel(SelectionPanelPage.more),
+                            onClose: page.finishSelection,
+                            onRange: player.changeSelectionRange,
+                            onAdjust: player.adjustSelectionBoundary,
+                            onExtend: player.extendSelectionPage,
+                            onUndoExtension: player.undoSelectionExtension,
+                            onShowEnd: player.showSelectionEnd,
+                          ))),
                 ),
               ),
             ),
@@ -340,6 +349,13 @@ class _SelectionMenuOverlay extends StatefulWidget {
 }
 
 class _SelectionMenuOverlayState extends State<_SelectionMenuOverlay> {
+  final toolbarMeasureKey = GlobalKey();
+  bool _toolbarHidden = false;
+  String? _hiddenSelectionKey;
+  void hideToolbar() => setState(() {
+        _hiddenSelectionKey = _selectionKey;
+        _toolbarHidden = true;
+      });
   LookupMode? _mode;
   String? _lookupSelectionKey;
   LocalHistoryEntry? _history;
@@ -365,13 +381,21 @@ class _SelectionMenuOverlayState extends State<_SelectionMenuOverlay> {
 
   void _selectionChanged() {
     if (_mode != null && _selectionKey != _lookupSelectionKey) dismissLookup();
+    if (_toolbarHidden && mounted && _hiddenSelectionKey != _selectionKey) {
+      setState(() => _toolbarHidden = false);
+    }
   }
 
   void showLookup(LookupMode mode) {
     if (_mode == null && widget.readerRoute != null) {
       _history = LocalHistoryEntry(onRemove: () {
         _history = null;
-        if (mounted && !_disposing) setState(() => _mode = null);
+        if (mounted && !_disposing) {
+          setState(() {
+            _mode = null;
+            _toolbarHidden = false;
+          });
+        }
       });
       widget.readerRoute!.addLocalHistoryEntry(_history!);
     }
@@ -429,8 +453,11 @@ class _SelectionMenuOverlayState extends State<_SelectionMenuOverlay> {
     final selection =
         readingPageKey.currentState?.aiWorkspaceController.selection;
     final renderBox = player?.context.findRenderObject() as RenderBox?;
-    final origin = renderBox?.localToGlobal(Offset.zero) ?? Offset.zero;
-    final size = renderBox?.size ?? MediaQuery.sizeOf(context);
+    if (renderBox == null || !renderBox.hasSize) {
+      return Stack(children: [widget.child]);
+    }
+    final origin = renderBox.localToGlobal(Offset.zero);
+    final size = renderBox.size;
     final selectedRect =
         readingPageKey.currentState?.aiWorkspaceController.selectionAnchorRect;
     final selectionRect = selectedRect == null
@@ -450,40 +477,28 @@ class _SelectionMenuOverlayState extends State<_SelectionMenuOverlay> {
             origin.dy + bounds.bottom * size.height);
     final viewport =
         Rect.fromLTWH(origin.dx, origin.dy, size.width, size.height);
-    final media = MediaQuery.of(context);
-    final safe = Rect.fromLTRB(
-        media.padding.left,
-        media.padding.top,
-        media.size.width - media.padding.right,
-        media.size.height - media.padding.bottom - media.viewInsets.bottom);
-    final placement = resolveLookupPlacement(
-      selectionRect: selectionRect,
+    return LookupResultOverlay(
       readerRect: viewport,
-      safeRect: safe,
-      cardSize: const Size(360, 290),
-      writingAxis: Axis.horizontal,
+      selectionRect: selectionRect,
       selectionColumnRect: columnRect,
       columnUnknown: _columnUnknown,
-    );
-    return Stack(children: [
-      widget.child,
-      if (_mode != null &&
-          selection != null &&
-          _selectionKey == _lookupSelectionKey &&
-          !placement.rect.isEmpty)
-        Positioned.fromRect(
-          rect: placement.rect,
-          child: PointerInterceptor(
+      toolbar: widget.child,
+      toolbarVisible: !_toolbarHidden && _mode == null,
+      toolbarMeasureKey: toolbarMeasureKey,
+      result: _mode != null &&
+              selection != null &&
+              _selectionKey == _lookupSelectionKey
+          ? PointerInterceptor(
               child: LookupPreview(
-            key: ValueKey(
-                '${selection.sessionId}-${selection.revision}-${selection.text}'),
-            content: selection.text,
-            contextText: selection.contextText,
-            position: selection.cfi,
-            mode: _mode!,
-            onModeChanged: showLookup,
-          )),
-        ),
-    ]);
+                  key: ValueKey(
+                      '${selection.sessionId}-${selection.revision}-${selection.text}'),
+                  content: selection.text,
+                  contextText: selection.contextText,
+                  position: selection.cfi,
+                  mode: _mode!,
+                  onModeChanged: showLookup,
+                  onClose: dismissLookup))
+          : null,
+    );
   }
 }

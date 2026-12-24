@@ -22,6 +22,7 @@ class LookupPreview extends StatefulWidget {
       required this.mode,
       required this.onModeChanged,
       this.onExpand,
+      this.onClose,
       this.dictionaryLookup = EnglishDictionaryService.lookup});
 
   final String content;
@@ -30,6 +31,7 @@ class LookupPreview extends StatefulWidget {
   final LookupMode mode;
   final ValueChanged<LookupMode> onModeChanged;
   final VoidCallback? onExpand;
+  final VoidCallback? onClose;
   final Future<EnglishDictionaryEntry?> Function(String) dictionaryLookup;
 
   @override
@@ -100,159 +102,209 @@ class _LookupPreviewState extends State<LookupPreview> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isWord =
-        EnglishDictionaryService.isEnglishWord(widget.content.trim());
-    final l10n = L10n.of(context);
-    final lookupLabel = l10n.localeName.startsWith('zh') ? '查词' : 'Dictionary';
-    return Material(
-      elevation: 8,
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
-              child: Row(children: [
-                Expanded(
-                    child: Text(widget.content,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall)),
-                if (isWord)
-                  TextButton(
-                      onPressed: () =>
-                          widget.onModeChanged(LookupMode.dictionary),
-                      child: Text(lookupLabel)),
+  Widget _dictionaryBody(BuildContext context) => FutureBuilder<
+          EnglishDictionaryEntry?>(
+      future: _entry,
+      builder: (context, snapshot) {
+        final l = L10n.of(context);
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()));
+        }
+        final entry = snapshot.data;
+        if (snapshot.hasError ||
+            entry == null ||
+            (entry.definitionEn?.isEmpty ?? true)) {
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l.commonFailed),
                 TextButton(
-                    onPressed: () =>
-                        widget.onModeChanged(LookupMode.translation),
-                    child: Text(L10n.of(context).contextMenuTranslate)),
+                    onPressed: () => setState(() {
+                          _entry =
+                              widget.dictionaryLookup(widget.content.trim());
+                        }),
+                    child: Text(l.commonRetry)),
+              ]);
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (entry.phonetic?.isNotEmpty == true) Text(entry.phonetic!),
+                if (entry.partOfSpeech?.isNotEmpty == true)
+                  Text(entry.partOfSpeech!,
+                      style: Theme.of(context).textTheme.labelLarge),
+                if (entry.audioUrl != null)
+                  IconButton(
+                      tooltip: l.selectionPronounce,
+                      constraints:
+                          const BoxConstraints(minWidth: 48, minHeight: 48),
+                      onPressed: () => PronunciationPlayer()
+                          .play(text: widget.content, audioUrl: entry.audioUrl),
+                      icon: const Icon(Icons.volume_up_outlined)),
+              ]),
+          const SizedBox(height: 6),
+          Text(entry.definitionEn!),
+          if (Prefs().bottomNavigatorShowVocabulary) ...[
+            const SizedBox(height: 10),
+            TextButton.icon(
+                onPressed: _adding || _added ? null : _addVocabulary,
+                icon: Icon(_added ? Icons.check : Icons.library_add_outlined),
+                label: Text(_added ? l.vocabularyAdded : l.vocabularyAdd)),
+          ],
+        ]);
+      });
+
+  Widget _translationBody(BuildContext context) {
+    if (_expanded || _translation == null) {
+      return TranslationMenu(
+          key: ValueKey('translation-${widget.content}'),
+          content: widget.content,
+          contextText: widget.contextText,
+          position: widget.position,
+          axis: Axis.horizontal,
+          decoration: const BoxDecoration(),
+          candidate: ReadingLookupCandidateResolver.resolve(widget.content),
+          embedded: true,
+          compact: true,
+          translateImmediately: true);
+    }
+    return FutureBuilder<String>(
+        future: _translation,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError || snapshot.data?.trim().isEmpty != false) {
+            return TextButton(
+                onPressed: () => setState(_load),
+                child: Text(L10n.of(context).commonRetry));
+          }
+          return SelectableText(snapshot.data!);
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+      builder: (context, constraints) => _buildFrame(context, constraints));
+
+  Widget _buildFrame(BuildContext context, BoxConstraints constraints) {
+    final compactHeader = constraints.maxHeight < 180;
+    final l = L10n.of(context);
+    final theme = Theme.of(context);
+    final ink = Prefs().isEInkMode;
+    final word = EnglishDictionaryService.isEnglishWord(widget.content.trim());
+    return Material(
+      key: const ValueKey('lookup-shell'),
+      elevation: ink ? 0 : 4,
+      color: ink ? Colors.white : theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(ink ? 0 : 12),
+          side: BorderSide(
+              color: ink ? Colors.black : theme.colorScheme.outlineVariant,
+              width: ink ? 1.5 : 1)),
+      clipBehavior: Clip.antiAlias,
+      child: DefaultTextStyle.merge(
+          style: TextStyle(
+              color: ink ? Colors.black : theme.colorScheme.onSurface),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                    key: const ValueKey('lookup-header'),
+                    padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(children: [
+                            Expanded(
+                                child: Text(widget.content,
+                                    maxLines: compactHeader ? 1 : 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(
+                                            color: ink ? Colors.black : null,
+                                            fontWeight: FontWeight.w600))),
+                            IconButton(
+                                key: const ValueKey('lookup-close'),
+                                tooltip: l.close,
+                                color: ink ? Colors.black : null,
+                                constraints: const BoxConstraints(
+                                    minWidth: 48, minHeight: 48),
+                                onPressed: widget.onClose,
+                                icon: const Icon(Icons.close)),
+                          ]),
+                          if (!compactHeader)
+                            Wrap(spacing: 6, children: [
+                              if (word)
+                                TextButton(
+                                    onPressed: () => widget
+                                        .onModeChanged(LookupMode.dictionary),
+                                    style: TextButton.styleFrom(
+                                        foregroundColor:
+                                            ink ? Colors.black : null,
+                                        minimumSize: const Size(48, 48),
+                                        backgroundColor:
+                                            widget.mode == LookupMode.dictionary
+                                                ? theme.colorScheme
+                                                    .surfaceContainerHighest
+                                                : null),
+                                    child: Text(l.contextMenuLookup)),
+                              TextButton(
+                                  onPressed: () => widget
+                                      .onModeChanged(LookupMode.translation),
+                                  style: TextButton.styleFrom(
+                                      foregroundColor:
+                                          ink ? Colors.black : null,
+                                      minimumSize: const Size(48, 48),
+                                      backgroundColor:
+                                          widget.mode == LookupMode.translation
+                                              ? theme.colorScheme
+                                                  .surfaceContainerHighest
+                                              : null),
+                                  child: Text(l.contextMenuTranslate)),
+                            ]),
+                        ])),
+                Divider(
+                    height: 1,
+                    color:
+                        ink ? Colors.black : theme.colorScheme.outlineVariant),
+                Flexible(
+                    fit: FlexFit.loose,
+                    child: SingleChildScrollView(
+                        key: const ValueKey('lookup-body-scroll'),
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (!word || widget.content.length > 40) ...[
+                                Text(widget.content),
+                                const SizedBox(height: 10)
+                              ],
+                              widget.mode == LookupMode.dictionary && word
+                                  ? _dictionaryBody(context)
+                                  : _translationBody(context),
+                              if (widget.onExpand != null)
+                                Align(
+                                    alignment: Alignment.centerRight,
+                                    child: IconButton(
+                                        onPressed: () {
+                                          setState(
+                                              () => _expanded = !_expanded);
+                                          widget.onExpand?.call();
+                                        },
+                                        icon: Icon(_expanded
+                                            ? Icons.close_fullscreen
+                                            : Icons.open_in_full))),
+                            ]))),
               ])),
-          const Divider(height: 1),
-          Flexible(
-              child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(12),
-                  child: widget.mode == LookupMode.dictionary && isWord
-                      ? FutureBuilder<EnglishDictionaryEntry?>(
-                          future: _entry,
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState !=
-                                ConnectionState.done) {
-                              return const Center(
-                                  child: CircularProgressIndicator());
-                            }
-                            final entry = snapshot.data;
-                            if (snapshot.hasError ||
-                                entry == null ||
-                                (entry.definitionEn?.isEmpty ?? true)) {
-                              return Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(L10n.of(context).commonFailed),
-                                    TextButton(
-                                        onPressed: () => setState(() {
-                                              _entry = widget.dictionaryLookup(
-                                                  widget.content.trim());
-                                            }),
-                                        child:
-                                            Text(L10n.of(context).commonRetry)),
-                                  ]);
-                            }
-                            return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (entry.phonetic != null)
-                                    Text(entry.phonetic!),
-                                  if (entry.audioUrl != null)
-                                    IconButton(
-                                        tooltip: 'Pronunciation',
-                                        onPressed: () => PronunciationPlayer()
-                                            .play(
-                                                text: widget.content,
-                                                audioUrl: entry.audioUrl),
-                                        icon: const Icon(
-                                            Icons.volume_up_outlined)),
-                                  if (entry.partOfSpeech != null)
-                                    Text(entry.partOfSpeech!),
-                                  Text(entry.definitionEn!),
-                                  if (Prefs().bottomNavigatorShowVocabulary)
-                                    TextButton.icon(
-                                      onPressed: _adding || _added
-                                          ? null
-                                          : _addVocabulary,
-                                      icon: Icon(_added
-                                          ? Icons.check
-                                          : Icons.library_add_outlined),
-                                      label: Text(_added
-                                          ? L10n.of(context).vocabularyAdded
-                                          : L10n.of(context).vocabularyAdd),
-                                    ),
-                                ]);
-                          })
-                      : _expanded
-                          ? TranslationMenu(
-                              content: widget.content,
-                              contextText: widget.contextText,
-                              position: widget.position,
-                              axis: Axis.horizontal,
-                              decoration: const BoxDecoration(),
-                              candidate: ReadingLookupCandidateResolver.resolve(
-                                  widget.content),
-                              embedded: true,
-                              translateImmediately: true)
-                          : FutureBuilder<String>(
-                              future: _translation,
-                              builder: (context, snapshot) {
-                                if (_translation == null) {
-                                  // The configured web translator has no text API. Render
-                                  // its existing WebView in the scrollable card instead of
-                                  // showing a placeholder with no translation result.
-                                  return TranslationMenu(
-                                    content: widget.content,
-                                    contextText: widget.contextText,
-                                    position: widget.position,
-                                    axis: Axis.horizontal,
-                                    decoration: const BoxDecoration(),
-                                    candidate:
-                                        ReadingLookupCandidateResolver.resolve(
-                                            widget.content),
-                                    embedded: true,
-                                    translateImmediately: true,
-                                  );
-                                }
-                                if (snapshot.connectionState !=
-                                    ConnectionState.done) {
-                                  return const Center(
-                                      child: CircularProgressIndicator());
-                                }
-                                if (snapshot.hasError ||
-                                    snapshot.data?.trim().isEmpty != false) {
-                                  return TextButton(
-                                    onPressed: () => setState(() => _load()),
-                                    child: Text(l10n.commonRetry),
-                                  );
-                                }
-                                return SelectableText(snapshot.data!);
-                              },
-                            ))),
-          if (widget.onExpand != null)
-            Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                    onPressed: () {
-                      setState(() => _expanded = !_expanded);
-                      widget.onExpand?.call();
-                    },
-                    child: Icon(_expanded
-                        ? Icons.close_fullscreen
-                        : Icons.open_in_full))),
-        ],
-      ),
     );
   }
 }

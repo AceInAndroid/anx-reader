@@ -47,7 +47,7 @@ void main() {
     await L10n.delegate.load(const Locale('en'));
   });
 
-  test('smart bubble placement prefers below, flips above, and falls back on E-INK',
+  test('smart bubble placement prefers below and flips above including E-INK',
       () {
     // 1. Anchor near top -> places below anchor
     final below = computeSelectionBubblePlacement(
@@ -81,7 +81,7 @@ void main() {
     expect(above.top, lessThan(0.82 * 800));
     expect(above.top, greaterThanOrEqualTo(34));
 
-    // 3. E-INK mode -> docks cleanly to edge
+    // 3. E-INK mode also stays next to the selection
     final eink = computeSelectionBubblePlacement(
       anchorRect: const Rect.fromLTRB(0.2, 0.4, 0.8, 0.45),
       viewportOrigin: Offset.zero,
@@ -94,8 +94,8 @@ void main() {
       dockAtTop: false,
       usesMouse: false,
     );
-    expect(eink.top, isNull);
-    expect(eink.bottom, isNotNull);
+    expect(eink.top, 370);
+    expect(eink.bottom, isNull);
   });
 
   testWidgets(
@@ -154,8 +154,10 @@ void main() {
 
     expect(find.text('取消划线'), findsOneWidget);
     expect(find.text('改想法'), findsOneWidget);
-    expect(find.byKey(const ValueKey('selection-style-squiggly')), findsOneWidget);
-    expect(find.byKey(const ValueKey('selection-color-F28B82')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('selection-style-squiggly')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('selection-color-F28B82')), findsOneWidget);
     expect(find.text('这段话点出了全书主题。'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('selection-style-squiggly')));
@@ -169,7 +171,8 @@ void main() {
     expect(openedIdea, 1);
   });
 
-  testWidgets('idea editor supports quick intent tags and per-CFI draft retention',
+  testWidgets(
+      'idea editor supports quick intent tags and per-CFI draft retention',
       (tester) async {
     final controller = AiWorkspaceController(bookId: 2);
     addTearDown(controller.dispose);

@@ -3,91 +3,108 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const reader = Rect.fromLTWH(0, 0, 800, 600);
-  const selection = Rect.fromLTWH(80, 200, 40, 20);
-  const size = Size(300, 180);
+  const reader = Rect.fromLTWH(0, 0, 400, 800);
+  LookupPlacement place(Rect selection,
+          {Rect? toolbar,
+          Rect? safe,
+          Rect? viewport,
+          Rect? column,
+          bool unknown = false}) =>
+      resolveLookupPlacement(
+          selectionRect: selection,
+          readerRect: viewport ?? reader,
+          safeRect: safe ?? viewport ?? reader,
+          toolbarRect: toolbar,
+          selectionColumnRect: column,
+          columnUnknown: unknown);
 
-  test('stays in selected column without covering text', () {
-    final result = resolveLookupPlacement(
-        selectionRect: selection,
-        readerRect: reader,
-        safeRect: reader,
-        cardSize: size,
-        writingAxis: Axis.horizontal,
-        selectionColumnRect: const Rect.fromLTWH(0, 0, 395, 600));
-    expect(result.useBottomPreview, isFalse);
-    expect(result.rect.right, lessThanOrEqualTo(395));
-    expect(result.rect.overlaps(selection), isFalse);
+  test('upper half uses all space below', () {
+    final p = place(const Rect.fromLTWH(80, 200, 40, 20));
+    expect(p.direction, LookupDirection.below);
+    expect(p.rect, const Rect.fromLTRB(12, 230, 388, 788));
+  });
+  test('lower half uses all space above', () {
+    final p = place(const Rect.fromLTWH(80, 600, 40, 20));
+    expect(p.direction, LookupDirection.above);
+    expect(p.rect, const Rect.fromLTRB(12, 12, 388, 590));
+  });
+  test('middle and multiline center choose above', () {
+    expect(place(const Rect.fromLTWH(80, 390, 40, 20)).direction,
+        LookupDirection.above);
+    expect(place(const Rect.fromLTWH(80, 350, 100, 120)).rect.bottom, 340);
+  });
+  test('known column stays inside column', () {
+    final p = place(const Rect.fromLTWH(450, 200, 40, 20),
+        viewport: const Rect.fromLTWH(0, 0, 800, 800),
+        column: const Rect.fromLTWH(400, 0, 400, 800));
+    expect(p.rect.left, 400);
+    expect(p.rect.right, 788);
+  });
+  test('single-column tablet is not capped at 360', () {
+    expect(
+        place(const Rect.fromLTWH(80, 200, 40, 20),
+                viewport: const Rect.fromLTWH(0, 0, 1024, 1000))
+            .rect
+            .width,
+        1000);
+  });
+  test('unknown columns use conservative half width on selected side', () {
+    const viewport = Rect.fromLTWH(0, 0, 800, 800);
+    final left = place(const Rect.fromLTWH(80, 200, 40, 20),
+        viewport: viewport, unknown: true);
+    final right = place(const Rect.fromLTWH(680, 200, 40, 20),
+        viewport: viewport, unknown: true);
+    expect(left.rect.width, 388);
+    expect(left.rect.left, 12);
+    expect(right.rect.right, 788);
+  });
+  test('measured toolbar blocks below and above', () {
+    expect(
+        place(const Rect.fromLTWH(80, 200, 40, 20),
+                toolbar: const Rect.fromLTWH(20, 230, 360, 60))
+            .rect
+            .top,
+        300);
+    expect(
+        place(const Rect.fromLTWH(80, 600, 40, 20),
+                toolbar: const Rect.fromLTWH(20, 520, 360, 70))
+            .rect
+            .bottom,
+        510);
+  });
+  test('docked e-ink toolbar preserves the interval before it', () {
+    final p = place(const Rect.fromLTWH(80, 100, 40, 20),
+      toolbar: const Rect.fromLTWH(20, 700, 360, 90));
+    expect(p.direction, LookupDirection.below);
+    expect(p.rect, const Rect.fromLTRB(12, 130, 388, 690));
   });
 
-  test('right column respects the narrowed reading viewport', () {
-    const narrowed = Rect.fromLTWH(0, 0, 620, 600);
-    const rightColumn = Rect.fromLTWH(310, 0, 310, 600);
-    final result = resolveLookupPlacement(
-        selectionRect: const Rect.fromLTWH(440, 160, 30, 20),
-        readerRect: narrowed,
-        safeRect: reader,
-        cardSize: size,
-        writingAxis: Axis.horizontal,
-        selectionColumnRect: rightColumn);
-    expect(result.rect.right, lessThanOrEqualTo(narrowed.right));
-    expect(result.rect.left, greaterThanOrEqualTo(rightColumn.left));
+  test('keyboard changes midpoint and clips available region', () {
+    final p = place(const Rect.fromLTWH(80, 300, 40, 20),
+        safe: const Rect.fromLTWH(0, 0, 400, 500));
+    expect(p.direction, LookupDirection.above);
+    expect(p.rect.bottom, 290);
   });
-
-  test('unknown paginated column falls back even for a short word', () {
-    final result = resolveLookupPlacement(
-      selectionRect: selection,
-      readerRect: reader,
-      safeRect: reader,
-      cardSize: size,
-      writingAxis: Axis.horizontal,
-      columnUnknown: true,
-    );
-    expect(result.useBottomPreview, isTrue);
-    expect(result.rect.width, lessThanOrEqualTo(reader.width / 2));
-    expect(result.rect.overlaps(selection), isFalse);
+  test('offset split reader never leaks into adjacent layout', () {
+    const viewport = Rect.fromLTWH(100, 60, 500, 700);
+    final p = place(const Rect.fromLTWH(150, 200, 40, 20), viewport: viewport);
+    expect(viewport.deflate(12).contains(p.rect.topLeft), isTrue);
+    expect(p.rect.right, 588);
+    expect(p.rect.bottom, 748);
   });
-
-  test('narrow column and cross-column selection fall back to bottom', () {
-    final narrow = resolveLookupPlacement(
-        selectionRect: selection,
-        readerRect: reader,
-        safeRect: reader,
-        cardSize: size,
-        writingAxis: Axis.horizontal,
-        selectionColumnRect: const Rect.fromLTWH(0, 0, 220, 600));
-    expect(narrow.useBottomPreview, isTrue);
-    expect(narrow.rect.right, lessThanOrEqualTo(220));
-    final crossing = resolveLookupPlacement(
-        selectionRect: const Rect.fromLTWH(100, 200, 600, 20),
-        readerRect: reader,
-        safeRect: reader,
-        cardSize: size,
-        writingAxis: Axis.horizontal);
-    expect(crossing.useBottomPreview, isTrue);
-  });
-
-  test('card does not overlap a measured toolbar', () {
-    final result = resolveLookupPlacement(
-      selectionRect: selection,
-      readerRect: reader,
-      safeRect: reader,
-      cardSize: size,
-      writingAxis: Axis.horizontal,
-      toolbarRect: const Rect.fromLTWH(0, 225, 350, 70),
-    );
-    expect(result.rect.overlaps(selection), isFalse);
-    expect(result.rect.overlaps(const Rect.fromLTWH(0, 225, 350, 70)), isFalse);
-  });
-
-  test('keyboard safe area and vertical selection never leave viewport', () {
-    final result = resolveLookupPlacement(
-        selectionRect: selection,
-        readerRect: reader,
-        safeRect: const Rect.fromLTWH(0, 0, 800, 320),
-        cardSize: size,
-        writingAxis: Axis.vertical);
-    expect(result.rect.bottom, lessThanOrEqualTo(320));
-    expect(result.rect.right, lessThanOrEqualTo(800));
+  test('empty invalid and insufficient regions hide the result', () {
+    expect(place(Rect.zero).rect.isEmpty, isTrue);
+    expect(place(reader).rect.isEmpty, isTrue);
+    expect(
+        place(const Rect.fromLTWH(80, 80, 20, 20),
+                viewport: const Rect.fromLTWH(0, 0, 200, 180))
+            .rect
+            .isEmpty,
+        isTrue);
+    expect(
+        place(const Rect.fromLTWH(80, 200, 40, 20), viewport: Rect.zero)
+            .rect
+            .isEmpty,
+        isTrue);
   });
 }
